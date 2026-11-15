@@ -22,6 +22,12 @@
 #include <stdint.h>
 #include <math.h>
 
+// on the Pico, keep the audio render loop in RAM: running from flash through the small
+// XIP cache (shared with core1's display code) stalls it and causes clicks / dropouts
+#ifndef __not_in_flash_func
+#define __not_in_flash_func(func) func  // desktop builds
+#endif
+
 const int synth_sample_rate = 22050;  // low-ish on purpose: lo-fi & cheap
 const int synth_block_size = 32;      // samples per control-rate update (~1.45 ms)
 
@@ -228,7 +234,7 @@ static inline int32_t synth_clamp(int32_t x, int32_t lim) {
 static inline int32_t sine32(uint32_t ph) { return synth_sine[ph >> 22]; }
 
 // render one block of stereo 16-bit samples
-void synth_render_block(int16_t* out_l, int16_t* out_r) {
+void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
   SynthVoice& v = synth_voice;
 
   // -- handle note events

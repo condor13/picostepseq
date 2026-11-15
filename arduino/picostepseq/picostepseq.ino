@@ -74,8 +74,8 @@ Config cfg  = {
 };
 
 const char* save_file = "/saved_sequences.json";
-const bool midi_out_debug = true;
-const bool midi_in_debug = true;
+const bool midi_out_debug = false;  // true = print every note to Serial (costs audio time on core0)
+const bool midi_in_debug = false;
 
 const int numseqs = 8;
 
@@ -332,15 +332,39 @@ void setup() {
 }
 
 // keep the I2S DMA buffers topped up with (stereo) synth audio
+// audio load meter: share of real time spent rendering, and buffer underruns (= audible dropouts)
+const int i2s_buffer_bytes = 8 * 128 * 4;  // matches i2s.setBuffers(8, 128)
+volatile int synth_cpu_percent = 0;
+volatile uint32_t synth_underruns = 0;
+uint32_t cpu_render_micros = 0;
+uint32_t cpu_window_start = 0;
+bool i2s_was_empty = false;
+
 void synth_update() {
   int16_t buf_l[synth_block_size];
   int16_t buf_r[synth_block_size];
+  int avail = i2s.availableForWrite();
+  if (avail < synth_block_size * 8) { return; }  // 8 bytes per stereo 32-bit frame
+  // all buffers empty = the DAC already ran out of audio (a dropout)
+  bool empty = (avail >= i2s_buffer_bytes);
+  if (empty && !i2s_was_empty) { synth_underruns++; }
+  i2s_was_empty = empty;
+
   synth_bpm = seqr.tempo();  // delay time follows tempo
-  while (i2s.availableForWrite() >= synth_block_size * 8) {  // 8 bytes per stereo 32-bit frame
+  uint32_t t0 = micros();
+  while (i2s.availableForWrite() >= synth_block_size * 8) {
     synth_render_block(buf_l, buf_r);
     for (int i = 0; i < synth_block_size; i++) {
       i2s.write32((int32_t)buf_l[i] << 16, (int32_t)buf_r[i] << 16);
     }
+  }
+  uint32_t now = micros();
+  cpu_render_micros += now - t0;
+  if (now - cpu_window_start >= 1000000) {  // once a second
+    synth_cpu_percent = cpu_render_micros * 100 / (now - cpu_window_start);
+    cpu_render_micros = 0;
+    cpu_window_start = now;
+    if (Serial) { Serial.printf("audio cpu %d%%  underruns %lu\n", (int)synth_cpu_percent, (unsigned long)synth_underruns); }
   }
 }
 
