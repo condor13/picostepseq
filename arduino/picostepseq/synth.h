@@ -4,7 +4,7 @@
  * Signal flow (two voices: the sequenced voice and an optional sustained drone voice):
  *   model (saw/square/pulse/saw+sub/FM2/FM3/FBFM/PD/sine/tri/supersaw/noise)
  *     -> drive/clip -> resonant LPF -> amp env -> bitcrush
- *   voices summed (dry, centre) + stereo ping-pong delay (with freeze)
+ *   voices summed (dry, centre) + stereo ping-pong delay (forward / reverse / freeze / reverse freeze)
  *     -> stereo reverb -> volume -> L/R
  * Slow "drift" random walks gently move cutoff, the model's timbre control and pitch.
  * HOLD: decay fully up = the sequenced note sustains until the next note.
@@ -143,7 +143,10 @@ volatile int synth_params[SYN_COUNT] = {
 volatile bool synth_patch_dirty = false;
 volatile float synth_bpm = 120;  // set by the sequencer side, used for delay time
 volatile int synth_dly_mix_override = -1;  // song mode: per-cell delay mix, -1 = use SYN_DLY_MIX
-volatile bool synth_dly_freeze = false;    // delay freeze: input closed, loop repeats forever (not saved)
+// delay mode (not saved, starts at forward)
+enum { DLY_MODE_FWD = 0, DLY_MODE_REV, DLY_MODE_FRZ, DLY_MODE_FRZ_REV, DLY_MODE_COUNT };
+const char* const dly_mode_labels[DLY_MODE_COUNT] = { "fwd", "rev", "frz", "frz<" };
+volatile int synth_dly_mode = DLY_MODE_FWD;
 
 // change a param by a delta, clamped to its range
 void synth_param_adjust(int p, int delta) {
@@ -257,6 +260,11 @@ struct {
   int wr;          // write index
   float time_cur;  // current delay in samples (slews toward target)
   int32_t lp_l, lp_r;  // tone lowpass state
+  // reverse playback: two read heads walk backwards through delay-time-long chunks,
+  // crossfaded with complementary sin^2 / cos^2 windows so the chunk edges don't click
+  uint32_t rev_phase;          // chunk phase of head A (head B is half a chunk later)
+  int rev_a_start, rev_a_pos;  // head A: where its chunk started, how far back it has read
+  int rev_b_start, rev_b_pos;
 } dly;
 
 // --- stereo reverb (Freeverb-style: 6 damped combs + 2 allpasses per side) ---
@@ -315,6 +323,9 @@ void synth_init() {
   dly.wr = 0;
   dly.time_cur = 0;
   dly.lp_l = dly.lp_r = 0;
+  dly.rev_phase = 0;
+  dly.rev_a_start = dly.rev_b_start = 0;
+  dly.rev_a_pos = dly.rev_b_pos = 0;
   synth_reverb_clear();
   rev_was_on = false;
   for (int k = 0; k < 3; k++) { drift_walk[k].val = drift_walk[k].target = drift_walk[k].timer = 0; }
@@ -689,7 +700,10 @@ void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
   int32_t dly_drive16 = 16 + (int32_t)(dg * 32);      // 1x .. 3x per pass, compounding
   int dly_crush = (int)(dg * 7);
   int32_t dly_crush_mask = ~((1 << dly_crush) - 1);
-  bool freeze = synth_dly_freeze;
+  int dmode = synth_dly_mode;
+  bool freeze = (dmode == DLY_MODE_FRZ || dmode == DLY_MODE_FRZ_REV);
+  bool reverse = (dmode == DLY_MODE_REV || dmode == DLY_MODE_FRZ_REV);
+  uint32_t rev_inc = (uint32_t)(4294967296.0 / dly_samples);  // one chunk = one delay time
 
   // -- reverb coefficients
   float rsize = synth_params[SYN_REV_SIZE] / 127.0f;
@@ -713,14 +727,36 @@ void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
     // ping-pong delay: dry -> L line, L -> R line, R -> L line
     int rd = wr - dly_samples;
     if (rd < 0) { rd += dly_max_samples; }
-    int32_t tap_l = dly_buf_l[rd];
-    int32_t tap_r = dly_buf_r[rd];
+    int32_t fwd_l = dly_buf_l[rd];
+    int32_t fwd_r = dly_buf_r[rd];
+    int32_t tap_l = fwd_l, tap_r = fwd_r;
+    if (reverse) {
+      // two heads read backwards from where their chunk started; each restarts at the newest audio
+      uint32_t old_ph = dly.rev_phase;
+      dly.rev_phase += rev_inc;
+      if (dly.rev_phase < old_ph) { dly.rev_a_start = wr; dly.rev_a_pos = 0; }       // head A wraps
+      if ((dly.rev_phase ^ 0x80000000u) < (old_ph ^ 0x80000000u)) {                  // head B wraps
+        dly.rev_b_start = wr; dly.rev_b_pos = 0;
+      }
+      int ia = dly.rev_a_start - dly.rev_a_pos;
+      int ib = dly.rev_b_start - dly.rev_b_pos;
+      if (ia < 0) { ia += dly_max_samples; }
+      if (ib < 0) { ib += dly_max_samples; }
+      if (dly.rev_a_pos < dly_max_samples - 1) { dly.rev_a_pos++; }
+      if (dly.rev_b_pos < dly_max_samples - 1) { dly.rev_b_pos++; }
+      int32_t sn = synth_sine[dly.rev_phase >> 23];  // sin(pi * phase): 0 at head A's chunk edges
+      int32_t wa = (sn * sn) >> 15;                  // sin^2
+      int32_t wb = 32767 - wa;                       // cos^2: 0 at head B's chunk edges
+      tap_l = ((dly_buf_l[ia] * wa) >> 15) + ((dly_buf_l[ib] * wb) >> 15);
+      tap_r = ((dly_buf_r[ia] * wa) >> 15) + ((dly_buf_r[ib] * wb) >> 15);
+    }
     if (freeze) {
-      // freeze: input closed, loop recirculates unchanged (no feedback loss, tone or grit)
-      dly_buf_l[wr] = (int16_t)tap_r;
-      dly_buf_r[wr] = (int16_t)tap_l;
-      lp_l = tap_r;  // keep filters in step for a smooth unfreeze
-      lp_r = tap_l;
+      // freeze: input closed, loop recirculates unchanged (no feedback loss, tone or grit);
+      // always recirculated forwards so the loop stays intact, reverse only changes what you hear
+      dly_buf_l[wr] = (int16_t)fwd_r;
+      dly_buf_r[wr] = (int16_t)fwd_l;
+      lp_l = fwd_r;  // keep filters in step for a smooth unfreeze
+      lp_r = fwd_l;
     } else {
       int32_t in_l = synth_clamp(dr + mul_q15_tz(tap_r, dly_fbk_q15), 32767);
       int32_t in_r = mul_q15_tz(tap_l, dly_fbk_q15);

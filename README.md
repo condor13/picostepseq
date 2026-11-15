@@ -92,7 +92,7 @@ Hold key 1 and tap:
 | 2 | **SYNTH**: wave (name + icon), grit, cutoff, resonance, attack, decay, env amount |
 | 3 | **WAVE**: model + its two controls (FM 2-op / FM 3-op: ratio, index; FB FM: feedback, index; PD: shape, amount; supersaw: detune, mix; noise: colour, pitch) and the master **Vol**ume |
 | 4 | **STEP**: wave per step (icons); tap a step key to select it, turn to change its wave (`- - -` = follow SYNTH wave) |
-| 5 | **DELAY**: stereo ping-pong delay: time (tempo-synced), **freeze**, feedback, mix, tone, grit. Press **SHIFT+5 again** for **SPACE**: reverb size + mix, drone level, drift rate / depth / pitch (a third press leaves) |
+| 5 | **DELAY**: stereo ping-pong delay: time (tempo-synced), **mode** (fwd / rev / frz / frz<), feedback, mix, tone, grit. Press **SHIFT+5 again** for **SPACE**: reverb size + mix, drone level, drift rate / depth / pitch (a third press leaves) |
 | 6 | **MIDI**: step size, MIDI channel/velocity, send MIDI clock, **Out** (MIDI / CLK 4 / CLK 24 / TRIG) |
 | 7 | **LOAD/SAVE**: turn to pick a slot, tap to load, hold 1 sec to save |
 | 8 | **TRACKER**: song mode, see below |
@@ -105,9 +105,16 @@ where they select steps). The sequencer keeps running in the background.
 Waves: saw, square, pulse, saw+sub, FM 2-op, FM 3-op, FB FM, PD (phase distortion), sine, tri,
 supersaw, noise (colour = dark to bright, pitch = white noise to pitched, gritty sample & hold).
 
-**Delay freeze** (DELAY page, `Frz`, turn right = on): the delay input closes and the current echoes
-loop forever without fading, so you can play over a frozen loop. Turn left to release it. Freeze is
-a performance switch and isn't saved.
+**Delay mode** (DELAY page, `Mod`, shown inverted when not `fwd`):
+
+| Mod | What it does |
+|---|---|
+| `fwd` | normal ping-pong delay |
+| `rev` | **reverse** ping-pong: every echo plays backwards (swells in), still bouncing left/right |
+| `frz` | **freeze**: the input closes and the current echoes loop forever without fading; play over them |
+| `frz<` | freeze, with the frozen loop playing backwards |
+
+Turn back to `fwd` (or `rev`) to release a freeze. The mode is a performance switch and isn't saved.
 
 **Volume** (WAVE page, bottom row): master output level for synth + delay + reverb, saved with the patch.
 

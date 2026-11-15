@@ -159,6 +159,10 @@ See the README for controls. Implementation:
 - Drone voice: second voice, step key held + encoder tap on the main screen latches/moves/releases it.
 - Master soft limiter; feedback loops round toward zero so tails decay to true silence.
 
+- Delay modes (replacing the Frz switch): fwd, rev (reverse ping-pong: two backward read heads per
+  side with complementary sin^2/cos^2 windows, no extra RAM), frz, frz< (frozen loop recirculates
+  forwards, output read backwards). Reverb is bypassed and cleared when its Mix is 0.
+
 ## 10. Later
 
 - **Parameter locks** (Digitakt style): lock any synth setting per step, not just the wave.

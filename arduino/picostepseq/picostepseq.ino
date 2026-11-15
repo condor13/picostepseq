@@ -513,8 +513,8 @@ uint32_t page_msg_millis = 0;
 const int synth_page_order[] = { SYN_WAVE, SYN_GRIT, SYN_CUTOFF, SYN_RESO, SYN_ATTACK, SYN_DECAY, SYN_ENVAMT };
 const int synth_page_count = sizeof(synth_page_order) / sizeof(synth_page_order[0]);
 // DELAY page selection order
-const int DLY_ITEM_FREEZE = -1;  // DELAY page item that isn't a synth param
-const int delay_page_order[] = { SYN_DLY_TIME, DLY_ITEM_FREEZE, SYN_DLY_FBK, SYN_DLY_MIX, SYN_DLY_TONE, SYN_DLY_GRIT };
+const int DLY_ITEM_MODE = -1;  // DELAY page item that isn't a synth param (fwd / rev / frz / frz<)
+const int delay_page_order[] = { SYN_DLY_TIME, DLY_ITEM_MODE, SYN_DLY_FBK, SYN_DLY_MIX, SYN_DLY_TONE, SYN_DLY_GRIT };
 const int delay_page_count = sizeof(delay_page_order) / sizeof(delay_page_order[0]);
 // SPACE page selection order (left column reverb, then right column drift)
 const int space_page_order[] = { SYN_REV_SIZE, SYN_REV_MIX, SYN_DRONE_LEVEL, SYN_DRIFT_RATE, SYN_DRIFT_DEPTH, SYN_DRIFT_PITCH };
@@ -647,8 +647,8 @@ void page_turn(int delta) {
   }
   else if (page == PAGE_DELAY) {
     int p = delay_page_order[page_sel];
-    if (p == DLY_ITEM_FREEZE) {
-      synth_dly_freeze = (delta > 0);  // turn right = on, left = off
+    if (p == DLY_ITEM_MODE) {
+      synth_dly_mode = constrain(synth_dly_mode + delta, 0, DLY_MODE_COUNT - 1);
     } else {
       synth_param_adjust(p, (p == SYN_DLY_TIME) ? delta : delta * 2);
     }
@@ -1166,17 +1166,18 @@ void displayPageDelay() {
   display.setCursor(39, 14);
   display.print(dly_time_labels[synth_params[SYN_DLY_TIME]]);
 
-  // freeze: "on" shown inverted so it stands out
-  drawPageLabel(70, 14, "Frz", sel == DLY_ITEM_FREEZE && page_sel == 1);
-  if (synth_dly_freeze) {
-    display.fillRect(92, 13, 15, 9, WHITE);
+  // mode: shown inverted when not plain forward, so it stands out
+  drawPageLabel(70, 14, "Mod", sel == DLY_ITEM_MODE && page_sel == 1);
+  const char* mlabel = dly_mode_labels[synth_dly_mode];
+  if (synth_dly_mode != DLY_MODE_FWD) {
+    display.fillRect(92, 13, 6 * strlen(mlabel) + 3, 9, WHITE);
     display.setTextColor(0);
     display.setCursor(94, 14);
-    display.print("on");
+    display.print(mlabel);
     display.setTextColor(WHITE);
   } else {
-    display.setCursor(93, 14);
-    display.print("off");
+    display.setCursor(94, 14);
+    display.print(mlabel);
   }
 
   drawPageLabel(5, row1, "Fbk", sel == SYN_DLY_FBK);
@@ -1193,7 +1194,8 @@ void displayPageDelay() {
   int ms = (int)(dly_time_quarters[synth_params[SYN_DLY_TIME]] * 60000.0f / seqr.tempo());
   int max_ms = dly_max_samples * 1000 / synth_sample_rate;
   char info[22];
-  snprintf(info, sizeof(info), "%s %4d ms%s", synth_dly_freeze ? "frozen   " : "ping-pong", min(ms, max_ms), (ms > max_ms) ? "!" : "");
+  const char* const mode_info[DLY_MODE_COUNT] = { "ping-pong", "reverse  ", "frozen   ", "frozen < " };
+  snprintf(info, sizeof(info), "%s %4d ms%s", mode_info[synth_dly_mode], min(ms, max_ms), (ms > max_ms) ? "!" : "");
   display.setCursor(5, 53);
   display.print(info);
   display.display();
