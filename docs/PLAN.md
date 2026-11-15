@@ -141,9 +141,15 @@ See the README for controls. Implementation:
 - Pattern-mode steps are backed up when song mode starts and restored when it ends.
 - Synth gained a per-cell delay mix override.
 
-## 8. Later
+## 8. Final add-ons, built
+
+- 4 more waves (appended after PD so saved per-step waves stay valid): sine, tri (both at FM level so
+  they stay clean), supersaw (Dtn, Mix), noise (Col, Pit), each with a 15x7 icon.
+- Master volume (`Vol`, WAVE page bottom row), squared taper, saved with the patch.
+- Delay freeze (`Frz`, DELAY page top-right): input closed, loop recirculates unchanged; not saved.
+
+## 9. Later
 
 - **Parameter locks** (Digitakt style): lock any synth setting per step, not just the wave.
 - **Per-step delay send**: only chosen steps go into the delay (would be part of the parameter locks).
-- **Delay freeze**: 100% feedback with the input closed, so the last bar loops while you edit.
 - Possibly: Braids-style models, wavetables / user-drawn wave (step keys as 8 points), more voices/tracks.

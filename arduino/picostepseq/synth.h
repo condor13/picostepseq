@@ -2,8 +2,9 @@
  * synth.h -- tiny gritty mono synth voice + stereo ping-pong delay for picostepseq
  *
  * Signal flow:
- *   model (saw/square/pulse/saw+sub/FM2/FM3/FBFM/PD) -> drive/clip -> resonant LPF
- *     -> amp env -> bitcrush -> (dry, centre) + stereo ping-pong delay -> L/R
+ *   model (saw/square/pulse/saw+sub/FM2/FM3/FBFM/PD/sine/tri/supersaw/noise)
+ *     -> drive/clip -> resonant LPF -> amp env -> bitcrush
+ *     -> (dry, centre) + stereo ping-pong delay (with freeze) -> volume -> L/R
  *
  * - Oscillators are intentionally NOT band-limited (aliasing = grit)
  * - One Attack/Decay envelope drives amplitude, filter cutoff and (via the Env
@@ -48,24 +49,34 @@ enum {
   SYN_FBFM_INDEX,
   SYN_PD_SHAPE,
   SYN_PD_AMOUNT,
+  // added later (kept at the end so older patch files still load)
+  SYN_SSAW_DETUNE,
+  SYN_SSAW_MIX,
+  SYN_NOISE_COLOR,
+  SYN_NOISE_PITCH,
+  SYN_VOLUME,
   SYN_COUNT
 };
 
 enum {
   WAVE_SAW = 0, WAVE_SQUARE, WAVE_PULSE, WAVE_SAWSUB,
   WAVE_FM2, WAVE_FM3, WAVE_FBFM, WAVE_PD,
+  WAVE_SINE, WAVE_TRI, WAVE_SUPERSAW, WAVE_NOISE,  // added later: at the end, so saved per-step waves stay valid
   WAVE_COUNT
 };
 
 const char* const synth_wave_labels[WAVE_COUNT] = {
-  "saw", "square", "pulse", "saw+sub", "FM 2-op", "FM 3-op", "FB FM", "PD"
+  "saw", "square", "pulse", "saw+sub", "FM 2-op", "FM 3-op", "FB FM", "PD",
+  "sine", "tri", "supersaw", "noise"
 };
 
 // which params are a model's two controls (-1 = none), and their short labels
-const int synth_model_param_a[WAVE_COUNT] = { -1, -1, -1, -1, SYN_FM2_RATIO, SYN_FM3_RATIO, SYN_FBFM_FEEDBACK, SYN_PD_SHAPE };
-const int synth_model_param_b[WAVE_COUNT] = { -1, -1, -1, -1, SYN_FM2_INDEX, SYN_FM3_INDEX, SYN_FBFM_INDEX, SYN_PD_AMOUNT };
-const char* const synth_model_label_a[WAVE_COUNT] = { "", "", "", "", "Rat", "Rat", "Fbk", "Shp" };
-const char* const synth_model_label_b[WAVE_COUNT] = { "", "", "", "", "Idx", "Idx", "Idx", "Amt" };
+const int synth_model_param_a[WAVE_COUNT] = { -1, -1, -1, -1, SYN_FM2_RATIO, SYN_FM3_RATIO, SYN_FBFM_FEEDBACK, SYN_PD_SHAPE,
+                                              -1, -1, SYN_SSAW_DETUNE, SYN_NOISE_COLOR };
+const int synth_model_param_b[WAVE_COUNT] = { -1, -1, -1, -1, SYN_FM2_INDEX, SYN_FM3_INDEX, SYN_FBFM_INDEX, SYN_PD_AMOUNT,
+                                              -1, -1, SYN_SSAW_MIX, SYN_NOISE_PITCH };
+const char* const synth_model_label_a[WAVE_COUNT] = { "", "", "", "", "Rat", "Rat", "Fbk", "Shp", "", "", "Dtn", "Col" };
+const char* const synth_model_label_b[WAVE_COUNT] = { "", "", "", "", "Idx", "Idx", "Idx", "Amt", "", "", "Mix", "Pit" };
 
 // FM ratios always in tune; a ratio param (0-127) snaps to one of these
 const int fm_ratio_count = 9;
@@ -83,6 +94,8 @@ const int synth_param_max[SYN_COUNT] = {
   WAVE_COUNT - 1, 127, 127, 127, 127, 127, 127,   // voice
   dly_time_count - 1, 127, 127, 127, 127,         // delay
   127, 127, 127, 127, 127, 127, 127, 127,         // models
+  127, 127, 127, 127,                             // supersaw, noise
+  127,                                            // volume
 };
 
 // the global patch, edited by UI (core1), read by audio (core0)
@@ -103,10 +116,14 @@ volatile int synth_params[SYN_COUNT] = {
   48, 45,    // FM3: ratio 2, index
   60, 40,    // FBFM: feedback, index
   30, 80,    // PD: shape, amount
+  50, 80,    // supersaw: detune, side mix
+  70, 0,     // noise: colour, pitch (0 = white)
+  127,       // volume
 };
 volatile bool synth_patch_dirty = false;
 volatile float synth_bpm = 120;  // set by the sequencer side, used for delay time
 volatile int synth_dly_mix_override = -1;  // song mode: per-cell delay mix, -1 = use SYN_DLY_MIX
+volatile bool synth_dly_freeze = false;    // delay freeze: input closed, loop repeats forever (not saved)
 
 // change a param by a delta, clamped to its range
 void synth_param_adjust(int p, int delta) {
@@ -160,6 +177,10 @@ struct SynthVoice {
   float env;
   int32_t amp_last;  // Q15 amplitude at end of previous block
   int32_t low, band; // filter state
+  uint32_t ss_phase[4];             // supersaw side oscillators
+  uint32_t noise_state;             // noise: xorshift state
+  uint32_t noise_hold_phase;        // noise: sample & hold clock
+  int32_t noise_held, noise_lp;     // noise: held value, colour filter
   uint32_t on_seen, off_seen;
 };
 
@@ -189,6 +210,8 @@ void synth_init() {
   synth_voice = SynthVoice();
   synth_voice.inc = synth_note_incs[48];
   synth_voice.wave = -1;
+  synth_voice.noise_state = 0x1234567u;
+  for (int k = 0; k < 4; k++) { synth_voice.ss_phase[k] = 0x40000000u * k + 0x1357u * k; }  // spread start phases
   synth_voice.on_seen = synth_on_count;
   synth_voice.off_seen = synth_off_count;
   for (int i = 0; i < dly_max_samples; i++) { dly_buf_l[i] = 0; dly_buf_r[i] = 0; }
@@ -301,6 +324,25 @@ void synth_render_block(int16_t* out_l, int16_t* out_r) {
     pd_reso_q8 = (int32_t)((1.0f + p_a * 7.0f * envmix) * 256);
     pd_mix_q8 = (int32_t)(p_a * 256);
   }
+  // supersaw: centre saw + 4 detuned side saws
+  uint32_t ss_inc[4] = { inc, inc, inc, inc };
+  int32_t ss_c_q15 = 32767, ss_s_q15 = 0;
+  if (wave == WAVE_SUPERSAW) {
+    float det = 0.002f + p_a * p_a * 0.03f;            // up to ~50 cents
+    const float spread[4] = { -2.0f, -1.0f, 1.0f, 2.0f };
+    for (int k = 0; k < 4; k++) { ss_inc[k] = (uint32_t)((float)inc * (1.0f + det * spread[k])); }
+    float g = 1.0f / (1.0f + 2.0f * p_b);              // keep level roughly constant as sides come in
+    ss_c_q15 = (int32_t)(32767 * g);
+    ss_s_q15 = (int32_t)(32767 * 4.0f * p_b * g);
+  }
+  // noise: colour = lowpass, pitch = sample & hold rate (from ~white down to the note's frequency)
+  int32_t noise_col_q14 = 16384;
+  uint32_t noise_hold_inc = 0;   // 0 = new sample every sample (white)
+  if (wave == WAVE_NOISE) {
+    noise_col_q14 = (int32_t)((0.02f + 0.98f * p_a * p_a) * 16384);
+    float hinc = (float)inc * powf(2.0f, (1.0f - p_b) * 10.0f);
+    noise_hold_inc = (hinc >= 4.0e9f) ? 0 : (uint32_t)hinc;
+  }
 
   // -- delay coefficients
   float dly_target = dly_time_quarters[synth_params[SYN_DLY_TIME]] * (60.0f / synth_bpm) * synth_sample_rate;
@@ -323,6 +365,10 @@ void synth_render_block(int16_t* out_l, int16_t* out_r) {
   int32_t dly_drive16 = 16 + (int32_t)(dg * 32);      // 1x .. 3x per pass, compounding
   int dly_crush = (int)(dg * 7);
   int32_t dly_crush_mask = ~((1 << dly_crush) - 1);
+
+  float vol = synth_params[SYN_VOLUME] / 127.0f;
+  int32_t vol_q15 = (int32_t)(vol * vol * 32767);  // squared: natural-feeling volume taper
+  bool freeze = synth_dly_freeze;
 
   uint32_t phase = v.phase;
   uint32_t sub_phase = v.sub_phase;
@@ -372,6 +418,35 @@ void synth_render_block(int16_t* out_l, int16_t* out_r) {
         s = (((256 - pd_mix_q8) * bent + ((pd_mix_q8 * reso * 3) >> 1)) >> 8);
         s = (s * 17) >> 5;
         break; }
+      case WAVE_SINE:  // same level as the FM models: stays clean for drones
+        s = (sine32(phase) * 5) >> 3;
+        break;
+      case WAVE_TRI: {
+        uint32_t p2 = (phase & 0x80000000u) ? ~(phase << 1) : (phase << 1);
+        s = (((int32_t)(p2 >> 16) - 32768) * 5) >> 3;
+        break; }
+      case WAVE_SUPERSAW: {
+        int32_t c = (int32_t)(phase >> 16) - 32768;
+        int32_t sides = 0;
+        for (int k = 0; k < 4; k++) {
+          sides += (int32_t)(v.ss_phase[k] >> 16) - 32768;
+          v.ss_phase[k] += ss_inc[k];
+        }
+        sides >>= 2;  // average of the 4 side saws
+        s = ((c * ss_c_q15) >> 15) + ((sides * ss_s_q15) >> 15);
+        break; }
+      case WAVE_NOISE: {
+        uint32_t hp = v.noise_hold_phase;
+        v.noise_hold_phase += noise_hold_inc;
+        if (noise_hold_inc == 0 || v.noise_hold_phase < hp) {  // time for a new random value
+          uint32_t x = v.noise_state;
+          x ^= x << 13; x ^= x >> 17; x ^= x << 5;  // xorshift32
+          v.noise_state = x;
+          v.noise_held = (int32_t)(x >> 16) - 32768;
+        }
+        v.noise_lp += ((v.noise_held - v.noise_lp) * noise_col_q14) >> 14;
+        s = v.noise_lp;
+        break; }
     }
     phase += inc;
     sub_phase += inc >> 1;
@@ -396,18 +471,29 @@ void synth_render_block(int16_t* out_l, int16_t* out_r) {
     if (rd < 0) { rd += dly_max_samples; }
     int32_t tap_l = dly_buf_l[rd];
     int32_t tap_r = dly_buf_r[rd];
-    int32_t in_l = synth_clamp(dry + ((tap_r * dly_fbk_q15) >> 15), 32767);
-    int32_t in_r = (tap_l * dly_fbk_q15) >> 15;
-    lp_l += ((in_l - lp_l) * dly_tone_q14) >> 14;   // tone: darker each repeat
-    lp_r += ((in_r - lp_r) * dly_tone_q14) >> 14;
-    int32_t w_l = synth_clamp((lp_l * dly_drive16) >> 4, 32767) & dly_crush_mask;  // grit: dirtier each repeat
-    int32_t w_r = synth_clamp((lp_r * dly_drive16) >> 4, 32767) & dly_crush_mask;
-    dly_buf_l[wr] = (int16_t)w_l;
-    dly_buf_r[wr] = (int16_t)w_r;
+    if (freeze) {
+      // freeze: input closed, loop recirculates unchanged (no feedback loss, tone or grit)
+      dly_buf_l[wr] = (int16_t)tap_r;
+      dly_buf_r[wr] = (int16_t)tap_l;
+      lp_l = tap_r;  // keep filters in step for a smooth unfreeze
+      lp_r = tap_l;
+    } else {
+      int32_t in_l = synth_clamp(dry + ((tap_r * dly_fbk_q15) >> 15), 32767);
+      int32_t in_r = (tap_l * dly_fbk_q15) >> 15;
+      lp_l += ((in_l - lp_l) * dly_tone_q14) >> 14;   // tone: darker each repeat
+      lp_r += ((in_r - lp_r) * dly_tone_q14) >> 14;
+      int32_t w_l = synth_clamp((lp_l * dly_drive16) >> 4, 32767) & dly_crush_mask;  // grit: dirtier each repeat
+      int32_t w_r = synth_clamp((lp_r * dly_drive16) >> 4, 32767) & dly_crush_mask;
+      dly_buf_l[wr] = (int16_t)w_l;
+      dly_buf_r[wr] = (int16_t)w_r;
+    }
     if (++wr >= dly_max_samples) { wr = 0; }
 
-    out_l[i] = (int16_t)synth_clamp(dry + ((tap_l * dly_mix_q15) >> 15), 32767);
-    out_r[i] = (int16_t)synth_clamp(dry + ((tap_r * dly_mix_q15) >> 15), 32767);
+    // mix + master volume
+    int32_t mix_l = synth_clamp(dry + ((tap_l * dly_mix_q15) >> 15), 32767);
+    int32_t mix_r = synth_clamp(dry + ((tap_r * dly_mix_q15) >> 15), 32767);
+    out_l[i] = (int16_t)((mix_l * vol_q15) >> 15);
+    out_r[i] = (int16_t)((mix_r * vol_q15) >> 15);
   }
 
   v.phase = phase;

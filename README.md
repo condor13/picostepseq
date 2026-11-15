@@ -90,9 +90,9 @@ Hold key 1 and tap:
 | SHIFT + key | Page |
 |---|---|
 | 2 | **SYNTH**: wave (name + icon), grit, cutoff, resonance, attack, decay, env amount |
-| 3 | **WAVE**: model + its two controls (FM 2-op / FM 3-op: ratio, index; FB FM: feedback, index; PD: shape, amount) |
+| 3 | **WAVE**: model + its two controls (FM 2-op / FM 3-op: ratio, index; FB FM: feedback, index; PD: shape, amount; supersaw: detune, mix; noise: colour, pitch) and the master **Vol**ume |
 | 4 | **STEP**: wave per step (icons); tap a step key to select it, turn to change its wave (`- - -` = follow SYNTH wave) |
-| 5 | **DELAY**: stereo ping-pong delay: time (tempo-synced), feedback, mix, tone, grit |
+| 5 | **DELAY**: stereo ping-pong delay: time (tempo-synced), **freeze**, feedback, mix, tone, grit |
 | 6 | **MIDI**: step size, MIDI channel/velocity, send MIDI clock, **Out** (MIDI / CLK 4 / CLK 24 / TRIG) |
 | 7 | **LOAD/SAVE**: turn to pick a slot, tap to load, hold 1 sec to save |
 | 8 | **TRACKER**: song mode, see below |
@@ -102,7 +102,14 @@ On a page: **turn** the encoder to change the selected value, **tap** it to sele
 Push + turn still changes BPM, and step keys still mute and edit notes (except on the STEP page,
 where they select steps). The sequencer keeps running in the background.
 
-Waves: saw, square, pulse, saw+sub, FM 2-op, FM 3-op, FB FM, PD (phase distortion).
+Waves: saw, square, pulse, saw+sub, FM 2-op, FM 3-op, FB FM, PD (phase distortion), sine, tri,
+supersaw, noise (colour = dark to bright, pitch = white noise to pitched, gritty sample & hold).
+
+**Delay freeze** (DELAY page, `Frz`, turn right = on): the delay input closes and the current echoes
+loop forever without fading, so you can play over a frozen loop. Turn left to release it. Freeze is
+a performance switch and isn't saved.
+
+**Volume** (WAVE page, bottom row): master output level for synth + delay, saved with the patch.
 FM ratios always snap to in-tune values. The Env amount also makes the FM index / PD amount follow
 the envelope (pluck). Audio out is stereo: dry synth in the centre, delay echoes bounce left/right.
 

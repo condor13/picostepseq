@@ -490,16 +490,28 @@ uint32_t page_msg_millis = 0;
 const int synth_page_order[] = { SYN_WAVE, SYN_GRIT, SYN_CUTOFF, SYN_RESO, SYN_ATTACK, SYN_DECAY, SYN_ENVAMT };
 const int synth_page_count = sizeof(synth_page_order) / sizeof(synth_page_order[0]);
 // DELAY page selection order
-const int delay_page_order[] = { SYN_DLY_TIME, SYN_DLY_FBK, SYN_DLY_MIX, SYN_DLY_TONE, SYN_DLY_GRIT };
+const int DLY_ITEM_FREEZE = -1;  // DELAY page item that isn't a synth param
+const int delay_page_order[] = { SYN_DLY_TIME, DLY_ITEM_FREEZE, SYN_DLY_FBK, SYN_DLY_MIX, SYN_DLY_TONE, SYN_DLY_GRIT };
 const int delay_page_count = sizeof(delay_page_order) / sizeof(delay_page_order[0]);
 
 bool wave_has_controls(int wave) { return synth_model_param_a[wave] >= 0; }
 bool is_ratio_param(int p) { return p == SYN_FM2_RATIO || p == SYN_FM3_RATIO; }
 
+// WAVE page: which param an item edits (item 0 = model)
+int wave_page_param(int sel) {
+  int wave = synth_params[SYN_WAVE];
+  if (sel == 0) { return SYN_WAVE; }
+  if (wave_has_controls(wave)) {
+    if (sel == 1) { return synth_model_param_a[wave]; }
+    if (sel == 2) { return synth_model_param_b[wave]; }
+  }
+  return SYN_VOLUME;
+}
+
 int page_item_count() {
   switch (page) {
     case PAGE_SYNTH: return synth_page_count;
-    case PAGE_WAVE: return wave_has_controls(synth_params[SYN_WAVE]) ? 3 : 1;
+    case PAGE_WAVE: return wave_has_controls(synth_params[SYN_WAVE]) ? 4 : 2;  // model, [A, B,] volume
     case PAGE_STEP: return numsteps;
     case PAGE_DELAY: return delay_page_count;
     case PAGE_MIDI: return CFG_COUNT;
@@ -591,12 +603,10 @@ void page_turn(int delta) {
     synth_param_adjust(p, (p == SYN_WAVE) ? delta : delta * 2);
   }
   else if (page == PAGE_WAVE) {
-    int wave = synth_params[SYN_WAVE];
-    if (page_sel == 0) {
+    int p = wave_page_param(page_sel);
+    if (p == SYN_WAVE) {
       synth_param_adjust(SYN_WAVE, delta);
-      if (page_sel >= page_item_count()) { page_sel = 0; }
     } else {
-      int p = (page_sel == 1) ? synth_model_param_a[wave] : synth_model_param_b[wave];
       synth_param_adjust(p, is_ratio_param(p) ? delta * fm_ratio_step : delta * 2);
     }
   }
@@ -606,7 +616,11 @@ void page_turn(int delta) {
   }
   else if (page == PAGE_DELAY) {
     int p = delay_page_order[page_sel];
-    synth_param_adjust(p, (p == SYN_DLY_TIME) ? delta : delta * 2);
+    if (p == DLY_ITEM_FREEZE) {
+      synth_dly_freeze = (delta > 0);  // turn right = on, left = off
+    } else {
+      synth_param_adjust(p, (p == SYN_DLY_TIME) ? delta : delta * 2);
+    }
   }
   else if (page == PAGE_MIDI) {
     if (page_sel == CFG_STEPSIZE) {
@@ -1036,6 +1050,8 @@ void displayPageWave() {
     display.setCursor(5, 33);
     display.print("no controls");
   }
+  // master output volume, always on the bottom row
+  drawModelControl(52, SYN_VOLUME, "Vol", wave_page_param(page_sel) == SYN_VOLUME);
   display.display();
 }
 
@@ -1086,6 +1102,19 @@ void displayPageDelay() {
   display.setCursor(39, 14);
   display.print(dly_time_labels[synth_params[SYN_DLY_TIME]]);
 
+  // freeze: "on" shown inverted so it stands out
+  drawPageLabel(70, 14, "Frz", sel == DLY_ITEM_FREEZE && page_sel == 1);
+  if (synth_dly_freeze) {
+    display.fillRect(92, 13, 15, 9, WHITE);
+    display.setTextColor(0);
+    display.setCursor(94, 14);
+    display.print("on");
+    display.setTextColor(WHITE);
+  } else {
+    display.setCursor(93, 14);
+    display.print("off");
+  }
+
   drawPageLabel(5, row1, "Fbk", sel == SYN_DLY_FBK);
   drawPageBar(31, row1, 32, synth_params[SYN_DLY_FBK], 127);
   drawPageLabel(5, row2, "Mix", sel == SYN_DLY_MIX);
@@ -1100,7 +1129,7 @@ void displayPageDelay() {
   int ms = (int)(dly_time_quarters[synth_params[SYN_DLY_TIME]] * 60000.0f / seqr.tempo());
   int max_ms = dly_max_samples * 1000 / synth_sample_rate;
   char info[22];
-  snprintf(info, sizeof(info), "ping-pong %4d ms%s", min(ms, max_ms), (ms > max_ms) ? "!" : "");
+  snprintf(info, sizeof(info), "%s %4d ms%s", synth_dly_freeze ? "frozen   " : "ping-pong", min(ms, max_ms), (ms > max_ms) ? "!" : "");
   display.setCursor(5, 53);
   display.print(info);
   display.display();
