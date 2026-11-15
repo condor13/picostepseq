@@ -272,6 +272,22 @@ int rev_comb_idx[2][rev_combs];
 int rev_ap_idx[2][rev_allpasses];
 int32_t rev_comb_store[2][rev_combs];
 const int32_t rev_damp_q15 = (int32_t)(0.4f * 32767);  // fixed damping: a little dark
+bool rev_was_on = false;
+
+// empty the reverb (used at start and when it's switched back on, so no old tail bursts out)
+void synth_reverb_clear() {
+  for (int c = 0; c < 2; c++) {
+    for (int k = 0; k < rev_combs; k++) {
+      for (int i = 0; i < 745 + rev_spread; i++) { rev_comb_buf[c][k][i] = 0; }
+      rev_comb_idx[c][k] = 0;
+      rev_comb_store[c][k] = 0;
+    }
+    for (int k = 0; k < rev_allpasses; k++) {
+      for (int i = 0; i < 278 + rev_spread; i++) { rev_ap_buf[c][k][i] = 0; }
+      rev_ap_idx[c][k] = 0;
+    }
+  }
+}
 
 void synth_voice_reset(SynthVoice& v, uint32_t seed) {
   v = SynthVoice();
@@ -299,17 +315,8 @@ void synth_init() {
   dly.wr = 0;
   dly.time_cur = 0;
   dly.lp_l = dly.lp_r = 0;
-  for (int c = 0; c < 2; c++) {
-    for (int k = 0; k < rev_combs; k++) {
-      for (int i = 0; i < 745 + rev_spread; i++) { rev_comb_buf[c][k][i] = 0; }
-      rev_comb_idx[c][k] = 0;
-      rev_comb_store[c][k] = 0;
-    }
-    for (int k = 0; k < rev_allpasses; k++) {
-      for (int i = 0; i < 278 + rev_spread; i++) { rev_ap_buf[c][k][i] = 0; }
-      rev_ap_idx[c][k] = 0;
-    }
-  }
+  synth_reverb_clear();
+  rev_was_on = false;
   for (int k = 0; k < 3; k++) { drift_walk[k].val = drift_walk[k].target = drift_walk[k].timer = 0; }
 }
 
@@ -689,7 +696,9 @@ void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
   int32_t rev_fb_q15 = (int32_t)((0.70f + 0.26f * rsize) * 32767);  // room size (max 0.96: long, but never endless)
   float rmix = synth_params[SYN_REV_MIX] / 127.0f;
   int32_t rev_mix_q15 = (int32_t)(rmix * 32767);
-  bool rev_on = (rev_mix_q15 > 0);
+  bool rev_on = (rev_mix_q15 > 0);  // Mix 0 = reverb bypassed (not computed at all)
+  if (rev_on && !rev_was_on) { synth_reverb_clear(); }  // start clean, no stale tail
+  rev_was_on = rev_on;
   const int32_t damp1 = rev_damp_q15, damp2 = 32767 - rev_damp_q15;
 
   float vol = synth_params[SYN_VOLUME] / 127.0f;
