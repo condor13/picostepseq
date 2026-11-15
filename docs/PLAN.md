@@ -70,7 +70,7 @@ for list items, filled box for selected slot/step.
   - **CLOCK**: pulses at 4 or 24 ppqn (to match Mutable Instruments Grids' clock setting), **only while playing**.
   - **TRIG**: one pulse per **active (unmuted) step**.
 - In CLOCK/TRIG mode the UART is detached from GP16, and GP16 is driven directly: idle low, ~5 ms high pulses.
-- DIN MIDI out is disabled in those modes; **USB MIDI keeps working**.
+- DIN MIDI out is disabled in those modes. (USB MIDI was later removed entirely.)
 - No reset output.
 - Cable (DIN to mono 3.5mm): **DIN pin 5 to tip**, **DIN pin 2 to sleeve**, **DIN pin 4 unconnected**
   (it carries 3.3V through 33 Ω). 3.3V pulses should trigger most Eurorack clock inputs.

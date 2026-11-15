@@ -20,6 +20,7 @@
  * - Install arduino-pico Arduino core https://arduino-pico.readthedocs.io/en/latest/install.html
  * - In "Tools", set "Flash Size: 2MB (Sketch: 1MB / FS: 1MB)"
  * - In "Tools", set "Tools / USB Stack: Adafruit TinyUSB"
+ *   (USB is only used for uploading and the Serial monitor; there is no USB MIDI)
  * - Program the sketch to the Pico with "Upload"
  *
  **/
@@ -57,8 +58,6 @@ typedef struct {
   int  midi_chan;
   int  midi_velocity;
   bool midi_send_clock;
-  bool midi_forward_usb;
-  bool midi_forward_uart;
   int  out_mode;   // OUT_MIDI, OUT_CLK4, OUT_CLK24, OUT_TRIG
 } Config;
 
@@ -68,8 +67,6 @@ Config cfg  = {
   .midi_chan = 1,
   .midi_velocity = 80,
   .midi_send_clock = true,
-  .midi_forward_usb = true,
-  .midi_forward_uart = true,
   .out_mode = OUT_MIDI,
 };
 
@@ -103,8 +100,6 @@ const int i2s_bck_pin = 26;   // + GP27 = LCK
 const int i2s_data_pin = 28;
 // end hardware definitions
 
-Adafruit_USBD_MIDI usb_midi;                                  // USB MIDI object
-MIDI_CREATE_INSTANCE(Adafruit_USBD_MIDI, usb_midi, MIDIusb);  // USB MIDI
 MIDI_CREATE_INSTANCE(HardwareSerial, Serial1, MIDIuart);      // Serial MIDI
 
 Adafruit_SSD1306 display(dw, dh, &Wire, -1);
@@ -186,7 +181,6 @@ void out_update() {
 // note on: MIDI out + internal synth (also used for step previews)
 void send_note_on(uint8_t note, uint8_t vel, uint8_t gate, bool on, int8_t wave) {
   if (on) {
-    MIDIusb.sendNoteOn(note, cfg.midi_velocity, cfg.midi_chan);
     MIDIuart.sendNoteOn(note, cfg.midi_velocity, cfg.midi_chan);
     synth_note_on(note, wave);
   }
@@ -202,7 +196,6 @@ void seq_note_on(uint8_t note, uint8_t vel, uint8_t gate, bool on, int8_t wave) 
 // callback used by Sequencer to trigger note off
 void send_note_off(uint8_t note, uint8_t vel, uint8_t gate, bool on, int8_t wave) {
   if (on) {
-    MIDIusb.sendNoteOff(note, cfg.midi_velocity, cfg.midi_chan);
     MIDIuart.sendNoteOff(note, cfg.midi_velocity, cfg.midi_chan);
     synth_note_off(note);
   }
@@ -215,16 +208,13 @@ void send_clock_start_stop(clock_type_t type) {
   if (type == START) {
     out_tick_count = 0;  // CLK 4 pulses line up with the first step
     if (!cfg.midi_send_clock) { return; }
-    MIDIusb.sendStart();
     MIDIuart.sendStart();
   } else if (type == STOP) {
     if (!cfg.midi_send_clock) { return; }
-    MIDIusb.sendStop();
     MIDIuart.sendStop();
   } else if (type == CLOCK) {
     out_clock_tick();
     if (!cfg.midi_send_clock) { return; }
-    MIDIusb.sendClock();
     MIDIuart.sendClock();
   }
   if (midi_out_debug) { Serial.printf("\tclk:%d\n", type); }
@@ -270,22 +260,8 @@ void handle_midi_in_clock() {
 }
 
 //
+// read DIN MIDI in: start / stop / clock (USB MIDI was removed; USB is only used for uploads + Serial)
 void midi_read_and_forward() {
-  if (MIDIusb.read()) {
-    midi::MidiType t = MIDIusb.getType();
-    switch (t) {
-      case midi::Start:
-        handle_midi_in_start();  break;
-      case midi::Stop:
-        handle_midi_in_stop();  break;
-      case midi::Clock:
-        handle_midi_in_clock();  break;
-      default: break;
-    }
-    // forward the midi msg to other port
-    MIDIuart.send(t, MIDIusb.getData1(), MIDIusb.getData2(), MIDIusb.getChannel());
-  }
-
   if (MIDIuart.read()) {
     midi::MidiType t = MIDIuart.getType();
     switch (t) {
@@ -297,7 +273,6 @@ void midi_read_and_forward() {
         handle_midi_in_clock();  break;
       default: break;
     }
-    MIDIusb.send(t, MIDIuart.getData1(), MIDIuart.getData2(), MIDIuart.getChannel());
   }
 }
 
@@ -313,8 +288,6 @@ void setup() {
   Serial1.setRX(midi_rx_pin);
   Serial1.setTX(midi_tx_pin);
 
-  MIDIusb.begin();
-  MIDIusb.turnThruOff();   // turn off echo
   MIDIuart.begin(MIDI_CHANNEL_OMNI); // don't forget OMNI
   MIDIuart.turnThruOff();  // turn off echo
 

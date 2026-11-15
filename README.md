@@ -140,7 +140,7 @@ of the 8 saved patterns. The first empty cell (`..`) marks the end of the loop.
 - The song is saved to flash (`song.json`) when you pause it or leave the page.
 
 **Clock/trig out**: with Out set to CLK 4 / CLK 24 / TRIG, the MIDI OUT jack sends 3.3V pulses on its
-data line instead of MIDI (USB MIDI keeps working). CLK pulses run only while playing; TRIG pulses on
+data line instead of MIDI. CLK pulses run only while playing; TRIG pulses on
 each active step. For a DIN socket: DIN pin 5 = signal, pin 2 = ground, leave pin 4 unconnected.
 
 Key 1 alone still works as a normal step key (mute, pitch edit). Each step's gate length ends the note
@@ -151,6 +151,8 @@ written to flash on the next pause.
 ### MIDI
 
 PicoStepSeq outputs both USB MIDI and Serial MIDI.
+(The Arduino synth firmware on this branch has **no USB MIDI**: MIDI is DIN/serial only, and USB is
+used just for uploading and the Serial monitor.)
 
 There is preliminary support for syncing to MIDI Clock.
 
