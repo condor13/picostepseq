@@ -92,7 +92,7 @@ Hold key 1 and tap:
 | 2 | **SYNTH**: wave (name + icon), grit, cutoff, resonance, attack, decay, env amount |
 | 3 | **WAVE**: model + its two controls (FM 2-op / FM 3-op: ratio, index; FB FM: feedback, index; PD: shape, amount; supersaw: detune, mix; noise: colour, pitch) and the master **Vol**ume |
 | 4 | **STEP**: wave per step (icons); tap a step key to select it, turn to change its wave (`- - -` = follow SYNTH wave) |
-| 5 | **DELAY**: stereo ping-pong delay: time (tempo-synced), **freeze**, feedback, mix, tone, grit |
+| 5 | **DELAY**: stereo ping-pong delay: time (tempo-synced), **freeze**, feedback, mix, tone, grit. Press **SHIFT+5 again** for **SPACE**: reverb size + mix, drone level, drift rate / depth / pitch (a third press leaves) |
 | 6 | **MIDI**: step size, MIDI channel/velocity, send MIDI clock, **Out** (MIDI / CLK 4 / CLK 24 / TRIG) |
 | 7 | **LOAD/SAVE**: turn to pick a slot, tap to load, hold 1 sec to save |
 | 8 | **TRACKER**: song mode, see below |
@@ -109,7 +109,26 @@ supersaw, noise (colour = dark to bright, pitch = white noise to pitched, gritty
 loop forever without fading, so you can play over a frozen loop. Turn left to release it. Freeze is
 a performance switch and isn't saved.
 
-**Volume** (WAVE page, bottom row): master output level for synth + delay, saved with the patch.
+**Volume** (WAVE page, bottom row): master output level for synth + delay + reverb, saved with the patch.
+
+**Reverb** (SPACE page, left column): stereo reverb after the delay. `Siz` = room size / tail length,
+`Mix` = how much reverb.
+
+**Drift** (SPACE page, right column): slow random movement so sounds evolve on their own. `Rte` = how fast
+(from ~30 s down to a fraction of a second), `Dep` = how far the cutoff and the wave's timbre control
+wander, `Pit` = gentle pitch wobble (0 = stays in tune).
+
+**HOLD**: turn **Decay** fully up on the SYNTH page (the bar shows `HOLD`) and notes sustain until the
+next note instead of being cut by the gate. Stopping the sequencer releases the held note.
+
+**Drone note**: on the main screen, **hold a step key and tap the encoder** to latch that step's note as a
+drone: a second voice that fades in and sustains while the sequence keeps playing over it. Do the
+same on another step to move the drone there, or on the same step to fade it out. The play screen
+shows `drn A2` and the drone's step LED breathes slowly. `Drn` on the SPACE page sets its level.
+The drone isn't saved (off at power-up).
+
+**Audio load**: with a Serial Monitor open (115200 baud) the firmware prints the audio CPU use and
+buffer underruns once a second.
 FM ratios always snap to in-tune values. The Env amount also makes the FM index / PD amount follow
 the envelope (pluck). Audio out is stereo: dry synth in the centre, delay echoes bounce left/right.
 

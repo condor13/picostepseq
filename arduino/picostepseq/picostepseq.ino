@@ -202,6 +202,14 @@ void send_note_off(uint8_t note, uint8_t vel, uint8_t gate, bool on, int8_t wave
   if (midi_out_debug) { Serial.printf("noteOff: %d %d %d %d\n", note, vel, gate, on); }
 }
 
+// callback used by Sequencer when a step's gate ends (HOLD can ignore these)
+void seq_note_off(uint8_t note, uint8_t vel, uint8_t gate, bool on, int8_t wave) {
+  if (on) {
+    MIDIuart.sendNoteOff(note, cfg.midi_velocity, cfg.midi_chan);
+    synth_note_off(note, true);
+  }
+}
+
 // callback used by Sequencer to send midi clock when internally triggered
 // (sequencer always calls this; MIDI clock is only sent if enabled, clock out follows its own mode)
 void send_clock_start_stop(clock_type_t type) {
@@ -324,6 +332,7 @@ void synth_update() {
   i2s_was_empty = empty;
 
   synth_bpm = seqr.tempo();  // delay time follows tempo
+  synth_seq_playing = seqr.playing;  // a HOLD note is released when the sequencer stops
   uint32_t t0 = micros();
   while (i2s.availableForWrite() >= synth_block_size * 8) {
     synth_render_block(buf_l, buf_r);
@@ -356,7 +365,7 @@ void configure_sequencer() {
   seqr.set_tempo(tempo);
   seqr.ticks_per_step = cfg.step_size;
   seqr.on_func = seq_note_on;
-  seqr.off_func = send_note_off;
+  seqr.off_func = seq_note_off;
   seqr.clk_func = send_clock_start_stop;
   seqr.bar_func = song_bar;
   seqr.send_clock = true;  // always get clock ticks; MIDI clock sending is gated in send_clock_start_stop()
@@ -455,6 +464,22 @@ bool step_edited = false;
 bool shift_used = false;          // key1 is being used as SHIFT for a combo
 bool key_consumed[numsteps];      // key press was used by a page: no preview / mute on release
 bool tracker_pending[numsteps];   // TRACKER: key tapped (not turned) -> enter pattern on release
+int drone_step = -1;              // step the drone note was latched from (-1 = no drone)
+int encoder_combo_step = -1;      // step key that was held when the encoder went down
+int drone_note = 0;
+
+// hold step key + tap encoder (main screen): latch that step's note as the drone, or release it
+void drone_toggle(int step) {
+  if (drone_step == step) {
+    synth_drone_off();
+    drone_step = -1;
+    return;
+  }
+  Step s = seqr.steps[step];
+  drone_note = constrain(s.note + seqr.transpose, 0, 127);
+  synth_drone_on(drone_note, s.wave);
+  drone_step = step;
+}
 
 enum {
   CFG_STEPSIZE = 0,
@@ -475,7 +500,8 @@ enum {
   PAGE_MIDI,
   PAGE_SLOTS,
   PAGE_TRACKER,
-  PAGE_COUNT
+  PAGE_COUNT,
+  PAGE_SPACE = PAGE_COUNT  // second page behind SHIFT+5 (DELAY -> SPACE -> exit)
 };
 
 int page = PAGE_NONE;
@@ -490,6 +516,9 @@ const int synth_page_count = sizeof(synth_page_order) / sizeof(synth_page_order[
 const int DLY_ITEM_FREEZE = -1;  // DELAY page item that isn't a synth param
 const int delay_page_order[] = { SYN_DLY_TIME, DLY_ITEM_FREEZE, SYN_DLY_FBK, SYN_DLY_MIX, SYN_DLY_TONE, SYN_DLY_GRIT };
 const int delay_page_count = sizeof(delay_page_order) / sizeof(delay_page_order[0]);
+// SPACE page selection order (left column reverb, then right column drift)
+const int space_page_order[] = { SYN_REV_SIZE, SYN_REV_MIX, SYN_DRONE_LEVEL, SYN_DRIFT_RATE, SYN_DRIFT_DEPTH, SYN_DRIFT_PITCH };
+const int space_page_count = sizeof(space_page_order) / sizeof(space_page_order[0]);
 
 bool wave_has_controls(int wave) { return synth_model_param_a[wave] >= 0; }
 bool is_ratio_param(int p) { return p == SYN_FM2_RATIO || p == SYN_FM3_RATIO; }
@@ -511,6 +540,7 @@ int page_item_count() {
     case PAGE_WAVE: return wave_has_controls(synth_params[SYN_WAVE]) ? 4 : 2;  // model, [A, B,] volume
     case PAGE_STEP: return numsteps;
     case PAGE_DELAY: return delay_page_count;
+    case PAGE_SPACE: return space_page_count;
     case PAGE_MIDI: return CFG_COUNT;
     case PAGE_SLOTS: return numseqs;
     case PAGE_TRACKER: return song_len;
@@ -544,6 +574,10 @@ void page_set(int newpage) {
 // SHIFT + key pressed: open/close pages
 void page_shift_key(int key) {
   if (key < PAGE_SYNTH || key >= PAGE_COUNT) { return; }
+  if (key == PAGE_DELAY) {  // SHIFT+5: DELAY -> SPACE -> exit
+    page_set((page == PAGE_DELAY) ? PAGE_SPACE : (page == PAGE_SPACE) ? PAGE_NONE : PAGE_DELAY);
+    return;
+  }
   page_set((page == key) ? PAGE_NONE : key);  // same combo again = exit
 }
 
@@ -619,6 +653,9 @@ void page_turn(int delta) {
       synth_param_adjust(p, (p == SYN_DLY_TIME) ? delta : delta * 2);
     }
   }
+  else if (page == PAGE_SPACE) {
+    synth_param_adjust(space_page_order[page_sel], delta * 2);
+  }
   else if (page == PAGE_MIDI) {
     if (page_sel == CFG_STEPSIZE) {
       // 1/16 -> 1/8 -> 1/4
@@ -693,6 +730,10 @@ void loop1() {
       v = 40;
     }                                    // UI: dim red = indicates mute/unmute state
     v = max(led_vals[i] - led_fade, v);  // nice 80s fade
+    if (i == drone_step && i != si) {   // UI: the drone's step breathes slowly
+      int breath = 30 + (int)(90 * (0.5f + 0.5f * sinf(millis() / 700.0f)));
+      v = max(v, breath);
+    }
     led_vals[i] = v;
     analogWrite(led_pins[i], v);
   }
@@ -766,6 +807,7 @@ void loop1() {
   if (encoder_switch.pressed()) {  // push encoder button
     encoder_push_millis = now;     // save when (and that) it was pushed
     encoder_turned_while_held = false;
+    encoder_combo_step = step_push;
     encoder_hold_done = false;
   }
 
@@ -777,8 +819,17 @@ void loop1() {
   }
 
   if (encoder_switch.released()) {  // release encoder button
+    bool tap = !encoder_turned_while_held && (now - encoder_push_millis) < 300;
+    // UI: main screen, step key held + encoder tap = latch / release the drone note
+    // (remembered from when the encoder went down, so releasing the key first still works)
+    if (encoder_combo_step > -1) {
+      if (tap && page == PAGE_NONE) {
+        drone_toggle(encoder_combo_step);
+        if (step_push == encoder_combo_step) { step_edited = true; }  // key release won't mute the step
+      }
+    }
     // UI: encoder tap with no key held and no turn
-    if (step_push == -1 && !encoder_turned_while_held && (now - encoder_push_millis) < 300) {
+    else if (step_push == -1 && tap) {
       if (page != PAGE_NONE) {
         page_tap();  // select next / load / song play-pause
       } else if (song_mode) {
@@ -794,6 +845,7 @@ void loop1() {
       }
     }
     encoder_push_millis = 0;  // we own it, and we're done with it
+    encoder_combo_step = -1;
   }
 
   // KEYS update
@@ -877,6 +929,7 @@ void loop1() {
     case PAGE_WAVE: displayPageWave(); break;
     case PAGE_STEP: displayPageStep(); break;
     case PAGE_DELAY: displayPageDelay(); break;
+    case PAGE_SPACE: displayPageSpace(); break;
     case PAGE_MIDI: displayPageMidi(); break;
     case PAGE_SLOTS: displayPageSlots(); break;
     case PAGE_TRACKER: displayPageTracker(); break;
@@ -894,6 +947,7 @@ const int step_text_pos[] = { 0, 10, 16, 10, 32, 10, 48, 10, 64, 10, 80, 10, 96,
 const pos_t bpm_text_pos    = {.x=0,  .y=57, .str="bpm:%3d" };
 const pos_t trans_text_pos  = {.x=55, .y=57, .str="trs:%+2d" };
 const pos_t seqno_text_pos  = {.x=0,  .y=45, .str="seq:%d" };
+const pos_t drone_text_pos  = {.x=55, .y=45, .str="drn %s%d" };
 const pos_t playpause_pos   = {.x=128-image_playpause_w, .y=64-image_playpause_h, .str="" };  // bottom right
 
 const pos_t oct_text_offset = { .x=3, .y=10,  .str="" };
@@ -939,6 +993,14 @@ void displayUpdate(int selected_step) {
   // seqno
   display.setCursor(seqno_text_pos.x, seqno_text_pos.y);
   display.printf(seqno_text_pos.str, seqr.seqno + 1);  // user sees 1-8
+
+  // drone note, e.g. "drn C2"
+  if (drone_step >= 0) {
+    char nstr[3] = { notenum_to_notestr(drone_note)[0], notenum_to_notestr(drone_note)[1], 0 };
+    if (nstr[1] == ' ') { nstr[1] = 0; }
+    display.setCursor(drone_text_pos.x, drone_text_pos.y);
+    display.printf(drone_text_pos.str, nstr, notenum_to_oct(drone_note));
+  }
 
   // play/pause
   display.drawBitmap(playpause_pos.x, playpause_pos.y,
@@ -1009,7 +1071,12 @@ void displayPageSynth() {
   drawPageLabel(70, row1, "Atk", sel == SYN_ATTACK);
   drawPageBar(93, row1, 33, synth_params[SYN_ATTACK], 127);
   drawPageLabel(70, row2, "Dcy", sel == SYN_DECAY);
-  drawPageBar(93, row2, 33, synth_params[SYN_DECAY], 127);
+  if (synth_params[SYN_DECAY] >= 127) {  // decay fully up = HOLD
+    display.fillRect(93, row2, 33, 7, WHITE);
+    display.drawBitmap(93 + (33 - image_hold_w) / 2, row2 + 1, image_hold_bits, image_hold_w, image_playpause_text_h, 0);
+  } else {
+    drawPageBar(93, row2, 33, synth_params[SYN_DECAY], 127);
+  }
   drawPageLabel(70, row3, "Env", sel == SYN_ENVAMT);
   drawPageBar(93, row3, 33, synth_params[SYN_ENVAMT], 127);
 
@@ -1129,6 +1196,38 @@ void displayPageDelay() {
   snprintf(info, sizeof(info), "%s %4d ms%s", synth_dly_freeze ? "frozen   " : "ping-pong", min(ms, max_ms), (ms > max_ms) ? "!" : "");
   display.setCursor(5, 53);
   display.print(info);
+  display.display();
+}
+
+// page 4b: SPACE (SHIFT+5 again from DELAY): reverb + drone level | drift
+void displayPageSpace() {
+  display.clearDisplay();
+  display.setFont();
+  drawPageTitle("SPACE");
+  int sel = space_page_order[page_sel];
+  const int row1 = 27, row2 = 40, row3 = 52;
+
+  display.setCursor(5, 14);
+  display.print("reverb");
+  display.setCursor(70, 14);
+  display.print("drift");
+  display.drawFastHLine(5, 23, 56, WHITE);
+  display.drawFastHLine(70, 23, 56, WHITE);
+
+  drawPageLabel(5, row1, "Siz", sel == SYN_REV_SIZE);
+  drawPageBar(31, row1, 32, synth_params[SYN_REV_SIZE], 127);
+  drawPageLabel(5, row2, "Mix", sel == SYN_REV_MIX);
+  drawPageBar(31, row2, 32, synth_params[SYN_REV_MIX], 127);
+  drawPageLabel(5, row3, "Drn", sel == SYN_DRONE_LEVEL);
+  drawPageBar(31, row3, 32, synth_params[SYN_DRONE_LEVEL], 127);
+
+  drawPageLabel(70, row1, "Rte", sel == SYN_DRIFT_RATE);
+  drawPageBar(93, row1, 33, synth_params[SYN_DRIFT_RATE], 127);
+  drawPageLabel(70, row2, "Dep", sel == SYN_DRIFT_DEPTH);
+  drawPageBar(93, row2, 33, synth_params[SYN_DRIFT_DEPTH], 127);
+  drawPageLabel(70, row3, "Pit", sel == SYN_DRIFT_PITCH);
+  drawPageBar(93, row3, 33, synth_params[SYN_DRIFT_PITCH], 127);
+
   display.display();
 }
 

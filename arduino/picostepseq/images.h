@@ -17,6 +17,8 @@ static const unsigned char PROGMEM image_pause_text_bits[] = {0xe3,0x24,0xee,0x9
 
 const int image_playpause_w = 19, image_playpause_h = 21;
 const int image_play_text_w = 19, image_pause_text_w = 23, image_playpause_text_h = 5;
+static const unsigned char PROGMEM image_hold_bits[] = {0xa6,0x46,0xa9,0x45,0xe9,0x45,0xa9,0x45,0xa6,0x76};  // "HOLD", 16x5
+const int image_hold_w = 16;
 const int image_arrow_w = 7, image_arrow_h = 4;    // ButtonUp / ButtonDown
 const int image_select_w = 4, image_select_h = 7;
 

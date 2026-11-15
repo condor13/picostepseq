@@ -1,10 +1,13 @@
 /**
  * synth.h -- tiny gritty mono synth voice + stereo ping-pong delay for picostepseq
  *
- * Signal flow:
+ * Signal flow (two voices: the sequenced voice and an optional sustained drone voice):
  *   model (saw/square/pulse/saw+sub/FM2/FM3/FBFM/PD/sine/tri/supersaw/noise)
  *     -> drive/clip -> resonant LPF -> amp env -> bitcrush
- *     -> (dry, centre) + stereo ping-pong delay (with freeze) -> volume -> L/R
+ *   voices summed (dry, centre) + stereo ping-pong delay (with freeze)
+ *     -> stereo reverb -> volume -> L/R
+ * Slow "drift" random walks gently move cutoff, the model's timbre control and pitch.
+ * HOLD: decay fully up = the sequenced note sustains until the next note.
  *
  * - Oscillators are intentionally NOT band-limited (aliasing = grit)
  * - One Attack/Decay envelope drives amplitude, filter cutoff and (via the Env
@@ -61,6 +64,13 @@ enum {
   SYN_NOISE_COLOR,
   SYN_NOISE_PITCH,
   SYN_VOLUME,
+  // SPACE page
+  SYN_REV_SIZE,
+  SYN_REV_MIX,
+  SYN_DRONE_LEVEL,
+  SYN_DRIFT_RATE,
+  SYN_DRIFT_DEPTH,
+  SYN_DRIFT_PITCH,
   SYN_COUNT
 };
 
@@ -102,6 +112,7 @@ const int synth_param_max[SYN_COUNT] = {
   127, 127, 127, 127, 127, 127, 127, 127,         // models
   127, 127, 127, 127,                             // supersaw, noise
   127,                                            // volume
+  127, 127, 127, 127, 127, 127,                   // reverb size/mix, drone level, drift rate/depth/pitch
 };
 
 // the global patch, edited by UI (core1), read by audio (core0)
@@ -125,6 +136,9 @@ volatile int synth_params[SYN_COUNT] = {
   50, 80,    // supersaw: detune, side mix
   70, 0,     // noise: colour, pitch (0 = white)
   127,       // volume
+  80, 25,    // reverb: size, mix
+  90,        // drone level
+  40, 0, 0,  // drift: rate, depth (0 = off), pitch (0 = stays in tune)
 };
 volatile bool synth_patch_dirty = false;
 volatile float synth_bpm = 120;  // set by the sequencer side, used for delay time
@@ -146,8 +160,10 @@ void synth_param_adjust(int p, int delta) {
 volatile uint8_t synth_on_note = 0;
 volatile int8_t synth_on_wave = -1;  // per-step wave, -1 = follow global wave
 volatile uint8_t synth_off_note = 0;
+volatile bool synth_off_gated = false;  // note-off came from the sequencer's gate (ignored while HOLD)
 volatile uint32_t synth_on_count = 0;
 volatile uint32_t synth_off_count = 0;
+volatile bool synth_seq_playing = false;  // set by the sequencer side; a HOLD note releases on stop
 
 void synth_note_on(int note, int wave = -1) {
   if (note < 0) { note = 0; }
@@ -159,12 +175,35 @@ void synth_note_on(int note, int wave = -1) {
   synth_on_count = synth_on_count + 1;
 }
 
-void synth_note_off(int note) {
+// gated = true for the sequencer's gate ends (HOLD ignores those), false for key releases
+void synth_note_off(int note, bool gated = false) {
   if (note < 0) { note = 0; }
   if (note > 127) { note = 127; }
   synth_off_note = note;
+  synth_off_gated = gated;
   __sync_synchronize();
   synth_off_count = synth_off_count + 1;
+}
+
+// --- drone voice events ---
+
+volatile uint8_t synth_drone_note = 0;
+volatile int8_t synth_drone_wave = -1;
+volatile uint32_t synth_drone_on_count = 0;
+volatile uint32_t synth_drone_off_count = 0;
+
+void synth_drone_on(int note, int wave = -1) {
+  if (note < 0) { note = 0; }
+  if (note > 127) { note = 127; }
+  if (wave >= WAVE_COUNT) { wave = -1; }
+  synth_drone_note = note;
+  synth_drone_wave = wave;
+  __sync_synchronize();
+  synth_drone_on_count = synth_drone_on_count + 1;
+}
+
+void synth_drone_off() {
+  synth_drone_off_count = synth_drone_off_count + 1;
 }
 
 // --- voice state (owned by the audio core) ---
@@ -181,6 +220,7 @@ struct SynthVoice {
   int8_t wave;                      // -1 = follow global
   int env_stage;
   float env;
+  bool hold_sustain;                // HOLD ignored a gate end; release when the sequencer stops
   int32_t amp_last;  // Q15 amplitude at end of previous block
   int32_t low, band; // filter state
   uint32_t ss_phase[4];             // supersaw side oscillators
@@ -190,9 +230,23 @@ struct SynthVoice {
   uint32_t on_seen, off_seen;
 };
 
-SynthVoice synth_voice;
+SynthVoice synth_voice;   // the sequenced voice
+SynthVoice synth_drone;   // the sustained drone voice
 uint32_t synth_note_incs[128];
 int16_t synth_sine[1024];  // full-scale (Q15) sine
+
+// --- drift: slow smoothed random walks (cutoff, timbre, pitch) ---
+
+struct DriftWalk { float val, target, timer; };
+DriftWalk drift_walk[3];
+uint32_t drift_rand_state = 0x9e3779b9u;
+
+float drift_rand() {  // -1..1
+  uint32_t x = drift_rand_state;
+  x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+  drift_rand_state = x;
+  return (int32_t)x / 2147483648.0f;
+}
 
 // --- stereo ping-pong delay ---
 
@@ -205,6 +259,28 @@ struct {
   int32_t lp_l, lp_r;  // tone lowpass state
 } dly;
 
+// --- stereo reverb (Freeverb-style: 6 damped combs + 2 allpasses per side) ---
+
+const int rev_combs = 6;
+const int rev_allpasses = 2;
+const int rev_spread = 12;  // right side is slightly longer: stereo width
+const int rev_comb_len[rev_combs] = { 558, 594, 638, 678, 711, 745 };
+const int rev_ap_len[rev_allpasses] = { 278, 220 };
+int16_t rev_comb_buf[2][rev_combs][745 + rev_spread];
+int16_t rev_ap_buf[2][rev_allpasses][278 + rev_spread];
+int rev_comb_idx[2][rev_combs];
+int rev_ap_idx[2][rev_allpasses];
+int32_t rev_comb_store[2][rev_combs];
+const int32_t rev_damp_q15 = (int32_t)(0.4f * 32767);  // fixed damping: a little dark
+
+void synth_voice_reset(SynthVoice& v, uint32_t seed) {
+  v = SynthVoice();
+  v.inc = synth_note_incs[48];
+  v.wave = -1;
+  v.noise_state = seed;
+  for (int k = 0; k < 4; k++) { v.ss_phase[k] = 0x40000000u * k + 0x1357u * k; }  // spread start phases
+}
+
 void synth_init() {
   for (int n = 0; n < 128; n++) {
     double f = 440.0 * pow(2.0, (n - 69) / 12.0);
@@ -213,101 +289,104 @@ void synth_init() {
   for (int i = 0; i < 1024; i++) {
     synth_sine[i] = (int16_t)(32767 * sin(6.283185307179586 * i / 1024.0));
   }
-  synth_voice = SynthVoice();
-  synth_voice.inc = synth_note_incs[48];
-  synth_voice.wave = -1;
-  synth_voice.noise_state = 0x1234567u;
-  for (int k = 0; k < 4; k++) { synth_voice.ss_phase[k] = 0x40000000u * k + 0x1357u * k; }  // spread start phases
+  synth_voice_reset(synth_voice, 0x1234567u);
   synth_voice.on_seen = synth_on_count;
   synth_voice.off_seen = synth_off_count;
+  synth_voice_reset(synth_drone, 0x7654321u);
+  synth_drone.on_seen = synth_drone_on_count;
+  synth_drone.off_seen = synth_drone_off_count;
   for (int i = 0; i < dly_max_samples; i++) { dly_buf_l[i] = 0; dly_buf_r[i] = 0; }
   dly.wr = 0;
   dly.time_cur = 0;
   dly.lp_l = dly.lp_r = 0;
+  for (int c = 0; c < 2; c++) {
+    for (int k = 0; k < rev_combs; k++) {
+      for (int i = 0; i < 745 + rev_spread; i++) { rev_comb_buf[c][k][i] = 0; }
+      rev_comb_idx[c][k] = 0;
+      rev_comb_store[c][k] = 0;
+    }
+    for (int k = 0; k < rev_allpasses; k++) {
+      for (int i = 0; i < 278 + rev_spread; i++) { rev_ap_buf[c][k][i] = 0; }
+      rev_ap_idx[c][k] = 0;
+    }
+  }
+  for (int k = 0; k < 3; k++) { drift_walk[k].val = drift_walk[k].target = drift_walk[k].timer = 0; }
 }
 
 static inline int32_t synth_clamp(int32_t x, int32_t lim) {
   return (x > lim) ? lim : (x < -lim) ? -lim : x;
 }
 
+// bitcrush: drop low bits, rounding toward zero (so silence stays exactly 0, no DC offset)
+static inline int32_t synth_crush(int32_t x, int32_t mask) {
+  return (x >= 0) ? (x & mask) : -((-x) & mask);
+}
+
+// Q15 multiply rounding toward zero: in feedback loops this lets tails decay all the way
+// to silence (a plain >> rounds negative values down and leaves a faint endless ring)
+static inline int32_t mul_q15_tz(int32_t a, int32_t b) { return (a * b) / 32768; }
+
+// soft knee above ~0.75 full scale: 4:1 compression, then hard limit
+static inline int32_t synth_soft_limit(int32_t x) {
+  const int32_t knee = 24576;
+  if (x > knee) { x = knee + ((x - knee) >> 2); }
+  else if (x < -knee) { x = -knee + ((x + knee) >> 2); }
+  return synth_clamp(x, 32767);
+}
+
 // sine lookup from a 32-bit phase
 static inline int32_t sine32(uint32_t ph) { return synth_sine[ph >> 22]; }
 
-// render one block of stereo 16-bit samples
-void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
-  SynthVoice& v = synth_voice;
-
-  // -- handle note events
-  uint32_t onc = synth_on_count;
-  if (onc != v.on_seen) {
-    v.on_seen = onc;
-    __sync_synchronize();
-    v.note = synth_on_note;
-    v.wave = synth_on_wave;
-    v.inc = synth_note_incs[v.note];
-    v.env_stage = ENV_ATTACK;  // retrigger from current level (no click)
+// which model control the timbre drift moves (-1 = none)
+int drift_timbre_param(int wave) {
+  switch (wave) {
+    case WAVE_FM2: case WAVE_FM3: case WAVE_FBFM: case WAVE_PD: return synth_model_param_b[wave];
+    case WAVE_SUPERSAW: case WAVE_NOISE: return synth_model_param_a[wave];
+    default: return -1;
   }
-  uint32_t offc = synth_off_count;
-  if (offc != v.off_seen) {
-    v.off_seen = offc;
-    __sync_synchronize();
-    if (synth_off_note == v.note && v.env_stage != ENV_IDLE) {
-      v.env_stage = ENV_RELEASE;
-    }
-  }
+}
 
-  // -- snapshot params
-  int wave = (v.wave >= 0) ? v.wave : synth_params[SYN_WAVE];
-  float p_atk = synth_params[SYN_ATTACK] / 127.0f;
-  float p_dcy = synth_params[SYN_DECAY] / 127.0f;
-  float p_cut = synth_params[SYN_CUTOFF] / 127.0f;
-  float p_res = synth_params[SYN_RESO] / 127.0f;
-  float p_env = synth_params[SYN_ENVAMT] / 127.0f;
-  float p_grit = synth_params[SYN_GRIT] / 127.0f;
+// per-block values shared by both voices
+struct BlockShared {
+  float p_cut, p_res, p_env, p_grit;
+  float drift_cut_oct;     // cutoff offset in octaves
+  float drift_timbre;      // offset added to the timbre control (0..1 units)
+  float pitch_ratio;       // drift pitch
+};
+
+// render one voice (oscillator -> drive -> filter -> amp -> crush) into dry[]
+// amp_start/amp_end: Q15-ish amplitude ramp for this block; env drives filter + pluck
+static void __not_in_flash_func(voice_render)(SynthVoice& v, int wave, float env,
+                                              int32_t amp_start, int32_t amp_end,
+                                              const BlockShared& sh, int32_t* dry) {
   int pa = synth_model_param_a[wave];
   int pb = synth_model_param_b[wave];
   float p_a = (pa >= 0) ? synth_params[pa] / 127.0f : 0;
   float p_b = (pb >= 0) ? synth_params[pb] / 127.0f : 0;
-
-  // -- envelope, advanced once per block
-  const float block_secs = (float)synth_block_size / synth_sample_rate;
-  if (v.env_stage == ENV_ATTACK) {
-    float attack_secs = 0.001f + p_atk * p_atk * 2.0f;  // 1ms - 2s
-    v.env += block_secs / attack_secs;
-    if (v.env >= 1.0f) { v.env = 1.0f; v.env_stage = ENV_DECAY; }
-  } else if (v.env_stage == ENV_DECAY) {
-    float decay_secs = 0.02f + p_dcy * p_dcy * 4.0f;    // 20ms - 4s
-    v.env *= expf(-block_secs * 4.0f / decay_secs);
-  } else if (v.env_stage == ENV_RELEASE) {
-    v.env *= expf(-block_secs / 0.006f);                // fast release, avoids clicks
-  }
-  if (v.env_stage >= ENV_DECAY && v.env < 0.0005f) {
-    v.env = 0;
-    v.env_stage = ENV_IDLE;
-  }
-
-  // -- amplitude: ramp linearly across the block to avoid zipper noise
-  int32_t amp_start = v.amp_last;
-  int32_t amp_end = (int32_t)(v.env * 26000);  // leave headroom for resonance
+  int dp = drift_timbre_param(wave);
+  if (dp == pa) { p_a += sh.drift_timbre; if (p_a < 0) { p_a = 0; } if (p_a > 1) { p_a = 1; } }
+  if (dp == pb) { p_b += sh.drift_timbre; if (p_b < 0) { p_b = 0; } if (p_b > 1) { p_b = 1; } }
 
   // -- filter coefficients (Chamberlin state-variable, Q14)
-  float octaves = p_cut * 7.0f + p_env * 6.0f * v.env;
+  float octaves = sh.p_cut * 7.0f + sh.p_env * 6.0f * env + sh.drift_cut_oct;
   float fc = 30.0f * powf(2.0f, octaves);
   float f = 2.0f * sinf(3.14159265f * fc / synth_sample_rate);
   if (f > 1.0f) { f = 1.0f; }  // keep the SVF stable (~sr/6)
-  float q = 1.9f - p_res * 1.84f;  // 1/Q: 1.9 (mellow) .. 0.06 (screamy)
+  if (f < 0.001f) { f = 0.001f; }
+  float q = 1.9f - sh.p_res * 1.84f;  // 1/Q: 1.9 (mellow) .. 0.06 (screamy)
   int32_t f14 = (int32_t)(f * 16384);
   int32_t q14 = (int32_t)(q * 16384);
 
   // -- grit: pre-filter drive + post bitcrush
-  int32_t drive16 = 16 + (int32_t)(p_grit * 112);   // 1x .. 8x  (Q4)
-  int crush_bits = (int)(p_grit * 10);              // drop 0..10 bits
+  int32_t drive16 = 16 + (int32_t)(sh.p_grit * 112);   // 1x .. 8x  (Q4)
+  int crush_bits = (int)(sh.p_grit * 10);              // drop 0..10 bits
   int32_t crush_mask = ~((1 << crush_bits) - 1);
 
   // -- model coefficients
   // "pluck": with Env amount up, the FM index / PD amount follows the envelope
-  float envmix = 1.0f - 0.8f * p_env * (1.0f - v.env);
-  uint32_t inc = v.inc;
+  float envmix = 1.0f - 0.8f * sh.p_env * (1.0f - env);
+  float finc = (float)v.inc * sh.pitch_ratio;
+  uint32_t inc = (finc >= 4.29e9f) ? 4290000000u : (uint32_t)finc;
   uint32_t mod1_inc = inc, mod2_inc = inc;
   int32_t idx1_q12 = 0, idx2_q12 = 0, fb_q12 = 0;    // phase-mod depths, Q12 of a full cycle
   int32_t pd_knee = 32768, pd_s1_q8 = 256, pd_s2_q8 = 256, pd_reso_q8 = 256, pd_mix_q8 = 0;
@@ -350,42 +429,14 @@ void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
     noise_hold_inc = (hinc >= 4.0e9f) ? 0 : (uint32_t)hinc;
   }
 
-  // -- delay coefficients
-  float dly_target = dly_time_quarters[synth_params[SYN_DLY_TIME]] * (60.0f / synth_bpm) * synth_sample_rate;
-  if (dly_target > dly_max_samples - 1) { dly_target = dly_max_samples - 1; }
-  if (dly_target < 1) { dly_target = 1; }
-  float dslew = dly_target - dly.time_cur;  // slew = short tape-like warble on tempo/time change
-  const float max_slew = synth_block_size * 0.25f;
-  if (dslew > max_slew) { dslew = max_slew; }
-  if (dslew < -max_slew) { dslew = -max_slew; }
-  if (dly.time_cur == 0) { dslew = dly_target; }  // first block: jump
-  dly.time_cur += dslew;
-  int dly_samples = (int)dly.time_cur;
-  int32_t dly_fbk_q15 = (int32_t)(synth_params[SYN_DLY_FBK] / 127.0f * 0.95f * 32767);
-  int dly_mix = (synth_dly_mix_override >= 0) ? synth_dly_mix_override : synth_params[SYN_DLY_MIX];
-  int32_t dly_mix_q15 = (int32_t)(dly_mix / 127.0f * 32767);
-  float tone = synth_params[SYN_DLY_TONE] / 127.0f;
-  float tone_fc = 300.0f * powf(2.0f, tone * 5.2f);   // 300 Hz .. ~11 kHz
-  int32_t dly_tone_q14 = (int32_t)((1.0f - expf(-6.2831853f * tone_fc / synth_sample_rate)) * 16384);
-  float dg = synth_params[SYN_DLY_GRIT] / 127.0f;
-  int32_t dly_drive16 = 16 + (int32_t)(dg * 32);      // 1x .. 3x per pass, compounding
-  int dly_crush = (int)(dg * 7);
-  int32_t dly_crush_mask = ~((1 << dly_crush) - 1);
-
-  float vol = synth_params[SYN_VOLUME] / 127.0f;
-  int32_t vol_q15 = (int32_t)(vol * vol * 32767);  // squared: natural-feeling volume taper
-  bool freeze = synth_dly_freeze;
-
   uint32_t phase = v.phase;
   uint32_t sub_phase = v.sub_phase;
   uint32_t m1 = v.mod1_phase, m2 = v.mod2_phase;
   int32_t fb1 = v.fb1, fb2 = v.fb2;
   int32_t low = v.low, band = v.band;
-  int wr = dly.wr;
-  int32_t lp_l = dly.lp_l, lp_r = dly.lp_r;
 
   for (int i = 0; i < synth_block_size; i++) {
-    // oscillator / model, about +/-32767 for classic waves, quieter for FM/PD
+    // oscillator / model, about +/-32767 for classic waves, quieter for FM/PD/sine/tri
     int32_t s;
     switch (wave) {
       default:
@@ -470,7 +521,185 @@ void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
 
     // amp envelope, ramped across block
     int32_t amp = amp_start + ((amp_end - amp_start) * i) / synth_block_size;
-    int32_t dry = synth_clamp(((low << 1) * amp) >> 15, 32767) & crush_mask;
+    dry[i] = synth_crush(synth_clamp(((low << 1) * amp) >> 15, 32767), crush_mask);
+  }
+
+  v.phase = phase;
+  v.sub_phase = sub_phase;
+  v.mod1_phase = m1;
+  v.mod2_phase = m2;
+  v.fb1 = fb1;
+  v.fb2 = fb2;
+  v.low = low;
+  v.band = band;
+}
+
+// render one block of stereo 16-bit samples
+void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
+  SynthVoice& v = synth_voice;
+  SynthVoice& d = synth_drone;
+  const float block_secs = (float)synth_block_size / synth_sample_rate;
+  bool hold = (synth_params[SYN_DECAY] >= 127);  // HOLD: decay fully up
+
+  // -- sequenced voice note events
+  uint32_t onc = synth_on_count;
+  if (onc != v.on_seen) {
+    v.on_seen = onc;
+    __sync_synchronize();
+    v.note = synth_on_note;
+    v.wave = synth_on_wave;
+    v.inc = synth_note_incs[v.note];
+    v.env_stage = ENV_ATTACK;  // retrigger from current level (no click)
+    v.hold_sustain = false;
+  }
+  uint32_t offc = synth_off_count;
+  if (offc != v.off_seen) {
+    v.off_seen = offc;
+    __sync_synchronize();
+    if (synth_off_note == v.note && v.env_stage != ENV_IDLE) {
+      if (hold && synth_off_gated) {
+        v.hold_sustain = true;  // HOLD: keep sounding until the next note (or until stop)
+      } else {
+        v.env_stage = ENV_RELEASE;
+      }
+    }
+  }
+  if (v.hold_sustain && (!synth_seq_playing || !hold)) {  // stopped, or HOLD turned off
+    v.hold_sustain = false;
+    v.env_stage = ENV_RELEASE;
+  }
+
+  // -- drone voice events
+  uint32_t donc = synth_drone_on_count;
+  if (donc != d.on_seen) {
+    d.on_seen = donc;
+    __sync_synchronize();
+    d.note = synth_drone_note;
+    d.wave = synth_drone_wave;
+    d.inc = synth_note_incs[d.note];
+    d.env_stage = ENV_ATTACK;
+  }
+  uint32_t doffc = synth_drone_off_count;
+  if (doffc != d.off_seen) {
+    d.off_seen = doffc;
+    if (d.env_stage != ENV_IDLE) { d.env_stage = ENV_RELEASE; }
+  }
+
+  // -- envelopes, advanced once per block
+  float p_atk = synth_params[SYN_ATTACK] / 127.0f;
+  float p_dcy = synth_params[SYN_DECAY] / 127.0f;
+  float env_start = v.env;
+  if (v.env_stage == ENV_ATTACK) {
+    float attack_secs = 0.001f + p_atk * p_atk * 2.0f;  // 1ms - 2s
+    v.env += block_secs / attack_secs;
+    if (v.env >= 1.0f) { v.env = 1.0f; v.env_stage = ENV_DECAY; }
+  } else if (v.env_stage == ENV_DECAY) {
+    if (!hold) {
+      float decay_secs = 0.02f + p_dcy * p_dcy * 4.0f;    // 20ms - 4s
+      v.env *= expf(-block_secs * 4.0f / decay_secs);
+    }
+  } else if (v.env_stage == ENV_RELEASE) {
+    v.env *= expf(-block_secs / (hold ? 0.08f : 0.006f));  // HOLD notes fade a little softer
+  }
+  if (v.env_stage >= ENV_DECAY && v.env < 0.0005f) {
+    v.env = 0;
+    v.env_stage = ENV_IDLE;
+  }
+  (void)env_start;
+  // drone: slow fade in, sustain, slow fade out
+  if (d.env_stage == ENV_ATTACK) {
+    d.env += block_secs / 2.5f;
+    if (d.env >= 1.0f) { d.env = 1.0f; d.env_stage = ENV_DECAY; }  // DECAY = sustain for the drone
+  } else if (d.env_stage == ENV_RELEASE) {
+    d.env *= expf(-block_secs / 0.9f);
+    if (d.env < 0.0005f) { d.env = 0; d.env_stage = ENV_IDLE; }
+  }
+
+  // -- drift: three slow smoothed random walks
+  float rate = synth_params[SYN_DRIFT_RATE] / 127.0f;
+  float period = 30.0f * powf(0.01f, rate);   // 30 s .. 0.3 s between new targets
+  float slew = block_secs / (period * 0.5f);
+  if (slew > 1.0f) { slew = 1.0f; }
+  for (int k = 0; k < 3; k++) {
+    DriftWalk& w = drift_walk[k];
+    w.timer -= block_secs;
+    if (w.timer <= 0) {
+      w.target = drift_rand();
+      w.timer = period * (0.6f + 0.4f * (drift_rand() + 1.0f));  // a little irregular
+    }
+    w.val += (w.target - w.val) * slew;
+  }
+  float depth = synth_params[SYN_DRIFT_DEPTH] / 127.0f;
+  float pitch_amt = synth_params[SYN_DRIFT_PITCH] / 127.0f;
+  BlockShared sh;
+  sh.p_cut = synth_params[SYN_CUTOFF] / 127.0f;
+  sh.p_res = synth_params[SYN_RESO] / 127.0f;
+  sh.p_env = synth_params[SYN_ENVAMT] / 127.0f;
+  sh.p_grit = synth_params[SYN_GRIT] / 127.0f;
+  sh.drift_cut_oct = drift_walk[0].val * depth * 2.5f;
+  sh.drift_timbre = drift_walk[1].val * depth * 0.35f;
+  sh.pitch_ratio = powf(2.0f, drift_walk[2].val * pitch_amt * 40.0f / 1200.0f);  // up to +-40 cents
+
+  // -- render the voices
+  int32_t dry[synth_block_size];
+  int32_t amp_end = (int32_t)(v.env * 26000);  // leave headroom for resonance
+  if (v.env_stage != ENV_IDLE || v.amp_last != 0) {
+    int wave = (v.wave >= 0) ? v.wave : synth_params[SYN_WAVE];
+    voice_render(v, wave, v.env, v.amp_last, amp_end, sh, dry);
+  } else {
+    for (int i = 0; i < synth_block_size; i++) { dry[i] = 0; }
+  }
+  v.amp_last = amp_end;
+
+  float drone_level = synth_params[SYN_DRONE_LEVEL] / 127.0f;
+  int32_t d_amp_end = (int32_t)(d.env * 26000 * drone_level);
+  if (d.env_stage != ENV_IDLE || d.amp_last != 0) {
+    int32_t drone_dry[synth_block_size];
+    int dwave = (d.wave >= 0) ? d.wave : synth_params[SYN_WAVE];
+    voice_render(d, dwave, d.env, d.amp_last, d_amp_end, sh, drone_dry);
+    for (int i = 0; i < synth_block_size; i++) { dry[i] = synth_clamp(dry[i] + drone_dry[i], 32767); }
+  }
+  d.amp_last = d_amp_end;
+
+  // -- delay coefficients
+  float dly_target = dly_time_quarters[synth_params[SYN_DLY_TIME]] * (60.0f / synth_bpm) * synth_sample_rate;
+  if (dly_target > dly_max_samples - 1) { dly_target = dly_max_samples - 1; }
+  if (dly_target < 1) { dly_target = 1; }
+  float dslew = dly_target - dly.time_cur;  // slew = short tape-like warble on tempo/time change
+  const float max_slew = synth_block_size * 0.25f;
+  if (dslew > max_slew) { dslew = max_slew; }
+  if (dslew < -max_slew) { dslew = -max_slew; }
+  if (dly.time_cur == 0) { dslew = dly_target; }  // first block: jump
+  dly.time_cur += dslew;
+  int dly_samples = (int)dly.time_cur;
+  int32_t dly_fbk_q15 = (int32_t)(synth_params[SYN_DLY_FBK] / 127.0f * 0.95f * 32767);
+  int dly_mix = (synth_dly_mix_override >= 0) ? synth_dly_mix_override : synth_params[SYN_DLY_MIX];
+  int32_t dly_mix_q15 = (int32_t)(dly_mix / 127.0f * 32767);
+  float tone = synth_params[SYN_DLY_TONE] / 127.0f;
+  float tone_fc = 300.0f * powf(2.0f, tone * 5.2f);   // 300 Hz .. ~11 kHz
+  int32_t dly_tone_q14 = (int32_t)((1.0f - expf(-6.2831853f * tone_fc / synth_sample_rate)) * 16384);
+  float dg = synth_params[SYN_DLY_GRIT] / 127.0f;
+  int32_t dly_drive16 = 16 + (int32_t)(dg * 32);      // 1x .. 3x per pass, compounding
+  int dly_crush = (int)(dg * 7);
+  int32_t dly_crush_mask = ~((1 << dly_crush) - 1);
+  bool freeze = synth_dly_freeze;
+
+  // -- reverb coefficients
+  float rsize = synth_params[SYN_REV_SIZE] / 127.0f;
+  int32_t rev_fb_q15 = (int32_t)((0.70f + 0.26f * rsize) * 32767);  // room size (max 0.96: long, but never endless)
+  float rmix = synth_params[SYN_REV_MIX] / 127.0f;
+  int32_t rev_mix_q15 = (int32_t)(rmix * 32767);
+  bool rev_on = (rev_mix_q15 > 0);
+  const int32_t damp1 = rev_damp_q15, damp2 = 32767 - rev_damp_q15;
+
+  float vol = synth_params[SYN_VOLUME] / 127.0f;
+  int32_t vol_q15 = (int32_t)(vol * vol * 32767);  // squared: natural-feeling volume taper
+
+  int wr = dly.wr;
+  int32_t lp_l = dly.lp_l, lp_r = dly.lp_r;
+
+  for (int i = 0; i < synth_block_size; i++) {
+    int32_t dr = dry[i];
 
     // ping-pong delay: dry -> L line, L -> R line, R -> L line
     int rd = wr - dly_samples;
@@ -484,33 +713,59 @@ void __not_in_flash_func(synth_render_block)(int16_t* out_l, int16_t* out_r) {
       lp_l = tap_r;  // keep filters in step for a smooth unfreeze
       lp_r = tap_l;
     } else {
-      int32_t in_l = synth_clamp(dry + ((tap_r * dly_fbk_q15) >> 15), 32767);
-      int32_t in_r = (tap_l * dly_fbk_q15) >> 15;
+      int32_t in_l = synth_clamp(dr + mul_q15_tz(tap_r, dly_fbk_q15), 32767);
+      int32_t in_r = mul_q15_tz(tap_l, dly_fbk_q15);
       lp_l += ((in_l - lp_l) * dly_tone_q14) >> 14;   // tone: darker each repeat
       lp_r += ((in_r - lp_r) * dly_tone_q14) >> 14;
-      int32_t w_l = synth_clamp((lp_l * dly_drive16) >> 4, 32767) & dly_crush_mask;  // grit: dirtier each repeat
-      int32_t w_r = synth_clamp((lp_r * dly_drive16) >> 4, 32767) & dly_crush_mask;
+      int32_t w_l = synth_crush(synth_clamp((lp_l * dly_drive16) >> 4, 32767), dly_crush_mask);  // grit: dirtier each repeat
+      int32_t w_r = synth_crush(synth_clamp((lp_r * dly_drive16) >> 4, 32767), dly_crush_mask);
       dly_buf_l[wr] = (int16_t)w_l;
       dly_buf_r[wr] = (int16_t)w_r;
     }
     if (++wr >= dly_max_samples) { wr = 0; }
 
-    // mix + master volume
-    int32_t mix_l = synth_clamp(dry + ((tap_l * dly_mix_q15) >> 15), 32767);
-    int32_t mix_r = synth_clamp(dry + ((tap_r * dly_mix_q15) >> 15), 32767);
+    int32_t mix_l = synth_clamp(dr + ((tap_l * dly_mix_q15) >> 15), 32767);
+    int32_t mix_r = synth_clamp(dr + ((tap_r * dly_mix_q15) >> 15), 32767);
+
+    // reverb: mono in (from dry + delay), stereo out
+    if (rev_on) {
+      int32_t rin = (mix_l + mix_r) >> 4;  // headroom for the comb sums
+      int32_t wet[2];
+      for (int c = 0; c < 2; c++) {
+        int32_t acc = 0;
+        for (int k = 0; k < rev_combs; k++) {
+          int len = rev_comb_len[k] + c * rev_spread;
+          int idx = rev_comb_idx[c][k];
+          int32_t out = rev_comb_buf[c][k][idx];
+          int32_t st = mul_q15_tz(out, damp2) + mul_q15_tz(rev_comb_store[c][k], damp1);  // damping lowpass
+          rev_comb_store[c][k] = st;
+          rev_comb_buf[c][k][idx] = (int16_t)synth_clamp(rin + mul_q15_tz(st, rev_fb_q15), 32767);
+          if (++idx >= len) { idx = 0; }
+          rev_comb_idx[c][k] = idx;
+          acc += out;
+        }
+        for (int k = 0; k < rev_allpasses; k++) {
+          int len = rev_ap_len[k] + c * rev_spread;
+          int idx = rev_ap_idx[c][k];
+          int32_t bufout = rev_ap_buf[c][k][idx];
+          rev_ap_buf[c][k][idx] = (int16_t)synth_clamp(acc + bufout / 2, 32767);
+          acc = bufout - acc;
+          if (++idx >= len) { idx = 0; }
+          rev_ap_idx[c][k] = idx;
+        }
+        wet[c] = acc;
+      }
+      mix_l += (wet[0] * rev_mix_q15) >> 15;
+      mix_r += (wet[1] * rev_mix_q15) >> 15;
+    }
+
+    // master: soft limiter (stacked voices + delay + reverb compress instead of hard-clipping), then volume
+    mix_l = synth_soft_limit(mix_l);
+    mix_r = synth_soft_limit(mix_r);
     out_l[i] = (int16_t)((mix_l * vol_q15) >> 15);
     out_r[i] = (int16_t)((mix_r * vol_q15) >> 15);
   }
 
-  v.phase = phase;
-  v.sub_phase = sub_phase;
-  v.mod1_phase = m1;
-  v.mod2_phase = m2;
-  v.fb1 = fb1;
-  v.fb2 = fb2;
-  v.low = low;
-  v.band = band;
-  v.amp_last = amp_end;
   dly.wr = wr;
   dly.lp_l = lp_l;
   dly.lp_r = lp_r;

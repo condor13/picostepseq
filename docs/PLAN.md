@@ -148,7 +148,18 @@ See the README for controls. Implementation:
 - Master volume (`Vol`, WAVE page bottom row), squared taper, saved with the patch.
 - Delay freeze (`Frz`, DELAY page top-right): input closed, loop recirculates unchanged; not saved.
 
-## 9. Later
+## 9. Last add-ons, built
+
+- Performance: the audio render runs from RAM (fixed clicks/dropouts that grew with code size),
+  debug prints off, USB MIDI removed, CPU/underrun meter on Serial. Measured: under 12% at 200 MHz
+  before this section's additions.
+- SPACE page (SHIFT+5 from DELAY): Freeverb-style stereo reverb (6 combs + 2 allpasses per side,
+  fixed damping), drone level, drift (3 smoothed random walks: cutoff, timbre control, pitch).
+- HOLD: decay at 127 ignores the sequencer's gate ends; released on stop.
+- Drone voice: second voice, step key held + encoder tap on the main screen latches/moves/releases it.
+- Master soft limiter; feedback loops round toward zero so tails decay to true silence.
+
+## 10. Later
 
 - **Parameter locks** (Digitakt style): lock any synth setting per step, not just the wave.
 - **Per-step delay send**: only chosen steps go into the delay (would be part of the parameter locks).
