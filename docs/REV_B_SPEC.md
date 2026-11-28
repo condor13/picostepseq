@@ -23,9 +23,24 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **16 MX switches** (steps) with **16 bi-colour red/green LEDs** (3-pin, common cathode or anode).
   - Colours: off / green / red / amber (both).
   - Separate resistors for red and green, tuned so amber looks amber (start ~1 kOhm red, ~470 Ohm green).
-- **[open]** Extra function keys (e.g. PLAY, SHIFT, page keys)? Rev A used step key 1 as SHIFT; with 16 steps a dedicated SHIFT and PLAY key may be clearer. The input chain below has room for up to 8.
-- **Inputs:** 74HC165 chain: 2 chips for the 16 steps, plus 1 more for up to 8 function keys.
-- **Outputs:** 74HC595 chain: 4 chips for 16 bi-colour LEDs (32 outputs), plus 1 more if function keys get LEDs.
+- **Dedicated menu buttons** (decided): each page has its own button; **SHIFT + button** opens that button's
+  second page. The 16 step keys are only for steps. First proposal (**[open]** final list):
+
+  | Button | Press | SHIFT + press |
+  |---|---|---|
+  | SYNTH | voice: wave, filter, envelope | WAVE: model controls |
+  | FX | DELAY | REVERB / drift |
+  | GRAIN | granular cloud | grain extras (freeze, reverse...) |
+  | STEP | per-step settings | step length / scale |
+  | SONG | TRACKER | LOAD / SAVE |
+  | SETUP | clock, sync, LEDs | volume, misc |
+  | SHIFT | modifier | |
+  | PLAY | play / stop | |
+
+  Possible extras: TRACK (select voice/track), COPY, CLEAR.
+- **Inputs:** 74HC165 chain: 2 chips for the 16 steps + 1 chip for 8 menu buttons (+1 more chip if there are more than 8).
+- **Outputs:** 74HC595 chain: 4 chips for 16 bi-colour step LEDs (32 outputs). **[open]** LEDs on the menu
+  buttons (show the open page, SHIFT, PLAY): +1 chip for single-colour, +2 for bi-colour.
 - 165 and 595 chains share the clock line. `OE` of the 595s goes to a PWM pin for global LED brightness.
 - Encoder with push switch (menus, values), as in Rev A.
 
@@ -133,7 +148,7 @@ The Rev A firmware is based on picostepseq (GPL-3). Rev B firmware that builds o
 
 ## 5. Open questions (summary)
 
-1. Extra function keys (PLAY, SHIFT, page keys)? How many?
+1. Final list of menu buttons (8 proposed, more needs a 4th 165), and whether they get LEDs.
 2. How many pots, fixed or page-dependent, and which parameters?
 3. Headphone amp, or line out only?
 4. Second modular output (trig) on GP3?
