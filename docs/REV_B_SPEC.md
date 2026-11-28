@@ -38,14 +38,17 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
   | PLAY | play / stop | |
 
   Possible extras: TRACK (select voice/track), COPY, CLEAR.
-- **Inputs:** 74HC165 chain: 2 chips for the 16 steps + 1 chip for 8 menu buttons (+1 more chip if there are more than 8).
-- **Outputs:** 74HC595 chain: 4 chips for 16 bi-colour step LEDs (32 outputs). **[open]** LEDs on the menu
-  buttons (show the open page, SHIFT, PLAY): +1 chip for single-colour, +2 for bi-colour.
+- **Inputs (decided): 4 x 74HC165** = 32 inputs: 16 step keys + up to 16 menu/function buttons.
+  Unused inputs tied to 3.3V (never floating).
+- **Outputs (decided): 4 x 74HC595** = 32 outputs, all used by the 16 bi-colour step LEDs.
+  Menu buttons have no LEDs in this plan (a 5th 595 on the same chain would add 8 if wanted later).
+- Shared clock / latch lines: 100 nF next to every chip; optional 33-100 Ohm series resistors on clock and
+  latch near the Pico. Scanning all 4 chips takes well under 0.1 ms on core 1, so it can't affect audio.
 - 165 and 595 chains share the clock line. `OE` of the 595s goes to a PWM pin for global LED brightness.
 - Encoder with push switch (menus, values), as in Rev A.
 
 ### Pots
-- **74HC4051** multiplexers: 8 pots per analog pin, up to 2 multiplexers = 16 pots.
+- **2 x 74HC4051** (decided): 8 pots per analog pin = up to 16 pots (GP26, GP27).
 - 100 nF from each mux output (ADC pin) to ground; firmware does smoothing + hysteresis + pickup (soft takeover after loading a patch).
 - **[open]** Number of pots and what each controls (fixed, e.g. cutoff / grain density, or following the open page).
 
@@ -148,7 +151,7 @@ The Rev A firmware is based on picostepseq (GPL-3). Rev B firmware that builds o
 
 ## 5. Open questions (summary)
 
-1. Final list of menu buttons (8 proposed, more needs a 4th 165), and whether they get LEDs.
+1. Final list of menu buttons (up to 16 with the 4 x 165).
 2. How many pots, fixed or page-dependent, and which parameters?
 3. Headphone amp, or line out only?
 4. Second modular output (trig) on GP3?
