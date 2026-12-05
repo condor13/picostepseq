@@ -84,9 +84,9 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **Fuzz / drive, stereo, analog:** one dual op-amp (SOIC-8) per stage, diode clipping, **Drive** and
   **Tone** pots (**dual-gang**, so both channels move together), **bypass switch**. It processes the whole
   mix (after the digital delay / reverb), a "master character" stage.
-- **Headphone out (stereo 3.5 mm):** **NJM4556AM** (SOIC-8, op-amp made to drive headphones), on 5V with
-  a 2.5V bias, capacitor-coupled in and out. The PCM5102's ~+-3V peak output is **divided by about half**
-  at the input so loud passages don't clip. **[open]** analog volume pot for the headphones.
+- **Headphone out (stereo 3.5 mm):** **NJM4556AM** (SOIC-8, op-amp made to drive headphones), on the
+  filtered **9V** with a 4.5V bias, capacitor-coupled in and out (enough headroom for the PCM5102's full
+  output). **[open]** analog volume pot for the headphones.
 - **Line outs: L and R on separate mono 3.5 mm jacks**, buffered, ~1 kOhm series resistor each
   (short-circuit safe; fine for mixers and modular).
 - Avoid PAM8403 (speaker amp, bridged outputs) and LM386 (noisy) for headphones.
@@ -99,13 +99,20 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - Grids hardware is CC-BY-SA: credit it if the circuit is reused, don't use the Mutable name.
 - **Exposed pads:** UART TX / RX / 3V3 / GND (debugging; optional DIY add-ons). No MIDI on the device itself.
 
-### Power
-- USB-C 5V into the Pico 2 (VSYS through a Schottky diode if any other 5V source is added).
-- The Pico 2's 3.3V for logic (165/595, 4051); separate LDO for the DAC module (see above).
-- **[open]** Display supply: the Bolymin can draw up to 220 mA; a separate 3.3V regulator keeps its noise
-  away from the logic and audio.
-- 5V rail for the fuzz/headphone stage and the clock output buffer (from USB 5V, with filtering).
-- **[open]** Clock out level: 5V needs the 5V rail on the output buffer.
+### Power (decided: external 9V)
+- **9V DC input, 2.1 mm barrel jack, centre negative** (guitar-pedal standard, so pedal supplies work).
+- **Reverse-polarity protection** (series Schottky, or a P-channel MOSFET for no voltage loss), plus
+  bulk capacitor (~100 uF) and 100 nF at the input.
+- **9V -> 5V with a small buck (switching) module** on headers (e.g. MP1584-type): worst case ~400-500 mA
+  (display up to 220 mA, LEDs, Pico, audio); a 7805 would burn ~2 W. Filter its output (ferrite / small
+  LC + capacitors).
+- **Pico 2: 5V into VSYS through a Schottky diode**, so USB can stay plugged in for programming and the
+  Serial monitor at the same time.
+- **3.3V LDOs after the 5V**: one for the DAC module (clean), and **[open]** one for the display.
+- **Analog stage (fuzz/drive + headphone amp) from filtered 9V**, biased at 4.5V: more headroom, so the
+  PCM5102's ~+-3V peaks fit without dividing the signal down. RC/LC filter on this 9V branch (pedal
+  supplies, especially daisy chains, can be noisy).
+- Clock out buffer from the 5V rail (5V pulses).
 
 ---
 
