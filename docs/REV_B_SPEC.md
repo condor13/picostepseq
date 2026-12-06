@@ -21,14 +21,13 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **Copper pour as ground** everywhere unused: less etching, sturdier boards, lower audio noise.
 - Through-hole parts that remain (MX switches, jacks, pots) are **drilled**; the laser can etch centre marks.
 - **Modules on headers**: Pico 2 (castellated, can also be soldered flat), PCM5102 module, display.
-- **Two boards (decided)**, joined by a header / short ribbon (see section 2b for the pinout):
-  1. **Control board**: Pico 2, display (SPI), 20 MX keys + LEDs, 4 encoders, 4 x 74HC165,
-     3 x 74HCT595, **PCM5102 module**. **Works on its own**: powered from the Pico's USB, audio from the
-     DAC module's own 3.5 mm jack, for quick tests without the audio board.
-  2. **Audio board** (smaller): 9V input, power switch, 5V regulator, fuzz/drive, headphone amp,
+- **Two boards (decided)**, plugged together with **board-to-board pin headers** (no ribbon; see 2b):
+  1. **Control board**: **9V input + power switch + 5V regulator**, Pico 2, display (SPI), 20 MX keys +
+     LEDs, 4 encoders, 4 x 74HC165, 3 x 74HCT595, and a **DAC test header** (see 2c) so the board can be
+     tested on its own: plug the PCM5102 module into it and listen on the module's jack.
+  2. **Audio board** (smaller): **PCM5102 module** (final position), fuzz/drive, headphone amp,
      L/R line outs, clock in / reset in / clock out jacks and their circuits.
-  Only line-level analog audio (L, R + its own ground) crosses to the audio board; I2S stays on the
-  control board.
+  I2S (digital) crosses the connector; all analog audio stays on the audio board.
 
 ### Brain
 - **Raspberry Pi Pico 2** (RP2350A: 2x Cortex-M33 with FPU, 520 KB RAM), soldered or socketed as a module.
@@ -75,12 +74,13 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 ### Audio path (decided)
 **PCM5102 module -> stereo fuzz/drive (with bypass) -> headphone amp + line outs**
 
-- **DAC: PCM5102 module on headers, on the control board** (the bare PCM5102A is TSSOP-20, too fine for
+- **DAC: PCM5102 module on headers, on the audio board** (the bare PCM5102A is TSSOP-20, too fine for
   home-made boards). Module jumpers: FLT = L, DEMP = L, XSMT = H, FMT = L; SCK to GND. 32-bit I2S frames.
-- The module has **its own regulators**: feed its **VIN from VSYS (~5V)** through a small filter
+- The module has **its own regulators**: feed its **VIN from the 5V (VSYS) line** through a small filter
   (ferrite bead or 10 Ohm + 10 uF). No separate 3V3A LDO needed.
-- Standalone test: headphones in the module's own jack. With the audio board: its L / R / ground go
-  through the connector to the fuzz/drive stage.
+- I2S comes from the control board through the connector (GND pins between the I2S lines).
+- For testing the control board alone, the same module plugs into the **DAC test header** on the
+  control board (section 2c).
 - **Fuzz / drive, stereo, analog:** one dual op-amp (SOIC-8) per stage, diode clipping, **Drive** and
   **Tone** pots (**dual-gang**, so both channels move together), **bypass switch**. It processes the whole
   mix (after the digital delay / reverb), a "master character" stage.
@@ -99,87 +99,127 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - Grids hardware is CC-BY-SA: credit it if the circuit is reused, don't use the Mutable name.
 - No MIDI and no UART pads (pins are used; the USB Serial monitor is used for debugging).
 
-### Power (decided: external 9V, linear regulators, no buck; control board also runs from USB alone)
-- **9V DC input, 2.1 mm barrel jack, centre negative** (guitar-pedal standard), on the audio board, with a
+### Power (decided: external 9V on the control board, linear 5V regulator, no buck)
+- **9V DC input on the control board**: 2.1 mm barrel jack, **centre negative** (guitar-pedal standard),
   **power switch**.
-- **Reverse-polarity protection** (series Schottky, or a P-channel MOSFET for no voltage loss), plus a
-  bulk capacitor (~100 uF) and 100 nF at the input.
-- **9V -> 5V: linear regulator** (7805 / 78M05 / LM1117-5.0) on the audio board, quiet (no switching
-  noise). Typical load ~200 mA -> ~0.8 W of heat: TO-220 with a small heatsink, or DPAK / SOT-223 on a
-  large copper area.
-- **Control board 5V = the Pico's VSYS (pin 39):**
-  - USB plugged in: USB 5V -> the Pico's internal diode -> VSYS (~4.7V).
-  - Audio board connected: its 5V -> **Schottky diode on the control board** -> VSYS.
-  - Both: the diodes pick the higher one, no conflict. USB (up to 500 mA) is enough for the control board.
+- **Reverse-polarity protection:** a series Schottky (**SS34** or **SS14**, SMA) or a P-channel MOSFET
+  (no voltage loss). Bulk capacitor (~100 uF) + 100 nF after it.
+- **9V -> 5V: linear regulator** on the control board: **7805** (TO-220, small heatsink) or **78M05**
+  (DPAK, large copper area). Datasheet capacitors (0.33 uF in, 0.1 uF out) plus ~10 uF each side.
+  About (9 - 5) V x 250 mA = ~1 W of heat.
+- **5V regulator -> Schottky (SS14 / SS34 / B5819W, 40V >= 1A) -> Pico VSYS (pin 39).**
+  Anode at the regulator, cathode (band) at VSYS. VSYS ends up ~4.6-4.7V.
+  - USB plugged in at the same time: USB 5V reaches VSYS through the Pico's own internal diode;
+    the diodes pick the higher supply, no conflict. USB alone also runs the control board (testing).
 - **Rails:**
 
-  | Rail | Where | From | Feeds |
+  | Rail | Board | From | Feeds |
   |---|---|---|---|
-  | 9V | audio board | input, RC/LC filtered | fuzz/drive, headphone amp (biased at 4.5V) |
-  | +5V | audio board | 5V regulator | the connector (-> VSYS), clock-out buffer |
-  | VSYS (~4.7-5V) | control board | USB and / or audio board 5V | 74HCT595s + LEDs, DAC module VIN (filtered), display if 5V-capable |
-  | 3V3 | control board | Pico pin 36 (3V3 OUT) | 74HC165s, pull-ups, clock-input pull-ups |
+  | 9V | control | input, after the reverse-polarity diode | 5V regulator; through the connector to the audio board (RC/LC filtered there) for fuzz/drive + headphone amp (biased at 4.5V) |
+  | VSYS (~4.7V, "5V") | control | 5V regulator via Schottky, and / or USB | 74HCT595s + LEDs, display if 5V-capable, DAC test header VIN; through the connector: DAC module VIN (filtered), clock-out buffer |
+  | 3V3 | control | Pico pin 36 (3V3 OUT) | 74HC165s, all pull-ups (keys, encoders, clock / reset inputs, 595 /OE) |
 
-- Use **VSYS**, **not VBUS**, for the control board's 5V parts (VBUS is only powered with USB plugged in).
+- Use **VSYS**, **not VBUS**, for the 5V parts (VBUS only has power while USB is plugged in).
 - **Pico pin 37 (3V3_EN) stays unconnected** (tying it to 3V3 can stop the regulator from starting).
 - Never connect two 3.3V supplies together; one common GND.
+- With only USB connected, the audio board's fuzz/headphone stage has no 9V: use the DAC test header
+  (or plug in the 9V supply) for sound.
 - **[open]** Display supply: many 2.42" modules accept 5V (own regulator) -> VSYS; the Bolymin needs
   3.3V and can draw up to 220 mA, so it would get its own LDO from VSYS (e.g. LM1117-3.3, SOT-223).
 
 ---
 
-## 2. Pin map (Pico 2, on the control board)
+## 2. Pin map: every Pico 2 pin (control board)
 
-| GPIO | Function | Notes |
+| Pico pin | Name | Connect to |
 |---|---|---|
-| GP0 | clock in | from the input transistor stage on the audio board (inverted) |
-| GP1 | reset in | from the input transistor stage on the audio board (inverted) |
-| GP2 | display SCK | SPI0 SCK |
-| GP3 | display MOSI | SPI0 TX |
-| GP4 | display DC | data / command |
-| GP5 | display CS | SPI0 CSn |
-| GP6 | 595 data (SER) | first 74HCT595 in the chain |
-| GP7 | 595 latch (RCLK) | |
-| GP8 | 595 OE (PWM) | global LED brightness (active low) |
-| GP9 | spare | |
-| GP10 | I2S BCK | PIO; LRCK must be BCK + 1 |
-| GP11 | I2S LRCK | |
-| GP12 | I2S DATA | to the PCM5102 module (control board) |
-| GP13 | spare | |
-| GP14 | shift clock | shared: 165 CLK and 595 SRCLK |
-| GP15 | 165 load (SH/LD) | |
-| GP16 | 165 data in (QH) | last 165 in the chain |
-| GP17 | clock out | to the 5V output buffer on the audio board |
-| GP18 | trig out / spare | **[open]** 2nd modular output |
-| GP19-21 | spare | (the encoders are on the 165 chain) |
-| GP22 | display RST | or an RC reset and GP22 spare |
-| GP26-28 | spare (ADC-capable) | e.g. a direct pot later |
+| 1 | GP0 | **CLOCK IN**: connector pin 13; 10 kOhm pull-up to 3V3 (on the control board) |
+| 2 | GP1 | **RESET IN**: connector pin 14; 10 kOhm pull-up to 3V3 |
+| 3 | GND | GND |
+| 4 | GP2 | **display SCK** (SPI0 SCK) |
+| 5 | GP3 | **display MOSI** (SPI0 TX; "SDA" / "D1" / "DIN" on some modules) |
+| 6 | GP4 | **display DC** (data / command) |
+| 7 | GP5 | **display CS** |
+| 8 | GND | GND |
+| 9 | GP6 | **595 SER**: pin 14 of the **first** 74HCT595 |
+| 10 | GP7 | **595 RCLK (latch)**: pin 12 of **all** 74HCT595s |
+| 11 | GP8 | **595 /OE**: pin 13 of **all** 74HCT595s (PWM dimming, active low); 10 kOhm pull-up to **3V3** so LEDs stay off during boot |
+| 12 | GP9 | spare |
+| 13 | GND | GND |
+| 14 | GP10 | **I2S BCK**: DAC test header + connector pin 7 |
+| 15 | GP11 | **I2S LRCK**: DAC test header + connector pin 9 (must be BCK + 1) |
+| 16 | GP12 | **I2S DATA**: DAC test header + connector pin 11 |
+| 17 | GP13 | spare |
+| 18 | GND | GND |
+| 19 | GP14 | **shift clock**: pin 2 (CLK) of **all** 74HC165s **and** pin 11 (SRCLK) of **all** 74HCT595s |
+| 20 | GP15 | **165 load**: pin 1 (SH/LD) of **all** 74HC165s |
+| 21 | GP16 | **165 data in**: pin 9 (QH) of the **last** 74HC165 |
+| 22 | GP17 | **CLOCK OUT**: connector pin 15 (3.3V logic to the 5V buffer on the audio board) |
+| 23 | GND | GND |
+| 24 | GP18 | **TRIG OUT**: connector pin 16 (or spare) |
+| 25 | GP19 | spare |
+| 26 | GP20 | spare |
+| 27 | GP21 | spare |
+| 28 | GND | GND |
+| 29 | GP22 | **display RST** (or an RC reset on the display and GP22 spare) |
+| 30 | RUN | optional reset button to GND; otherwise unconnected |
+| 31 | GP26 / ADC0 | spare |
+| 32 | GP27 / ADC1 | spare |
+| 33 | AGND | GND |
+| 34 | GP28 / ADC2 | spare |
+| 35 | ADC_VREF | unconnected |
+| 36 | 3V3 (OUT) | **3V3 rail** (165s, pull-ups) |
+| 37 | 3V3_EN | **unconnected** |
+| 38 | GND | GND |
+| 39 | VSYS | **VSYS rail**: Schottky cathode from the 5V regulator; feeds 595s / LEDs, test header VIN, connector |
+| 40 | VBUS | unconnected (USB 5V, used inside the Pico) |
+| debug pads | SWCLK / GND / SWDIO | unconnected (optional test pads) |
 
-GP23-25 and GP29 are used inside the Pico 2 module (power control, VBUS sense, LED, VSYS sense).
+Chip chains (for reference):
+- **74HC165 x 4 (3V3):** pin 1 SH/LD <- GP15; pin 2 CLK <- GP14; **pin 15 CLK INH -> GND**; pin 10 SER:
+  first chip -> GND, others <- previous chip's pin 9; pin 9 QH -> next chip's pin 10, last chip's -> GP16;
+  pin 7 /QH open; pin 16 -> 3V3, pin 8 -> GND, 100 nF; inputs A-H (pins 11-14, 3-6) <- keys / encoders
+  with 10 kOhm pull-ups to 3V3; keys and encoder commons to GND.
+- **74HCT595 x 3 (VSYS):** pin 14 SER: first chip <- GP6, others <- previous chip's pin 9 (QH');
+  pin 11 SRCLK <- GP14; pin 12 RCLK <- GP7; pin 13 /OE <- GP8; **pin 10 /SRCLR -> VSYS** (high = no clear);
+  pin 16 -> VSYS, pin 8 -> GND, 100 nF; outputs QA-QH (pins 15, 1-7) -> resistor -> LED -> GND.
 
-## 2b. Connector between the boards (proposal)
+## 2b. Connector between the boards
 
-2x8 pin header / 16-way ribbon, as short as practical. The audio board powers the control board when
-connected; analog audio has its own ground wires next to it.
+Board-to-board pin headers (male on one board, female on the other), **2x8, 2.54 mm**, no ribbon.
 
 | Pin | Signal | Pin | Signal |
 |---|---|---|---|
-| 1 | +5V (audio board -> Schottky -> VSYS) | 2 | +5V |
-| 3 | GND | 4 | GND |
-| 5 | AUDIO L (DAC module out) | 6 | AGND (audio ground) |
-| 7 | AUDIO R (DAC module out) | 8 | AGND |
-| 9 | GND | 10 | GND |
-| 11 | CLOCK IN (to GP0) | 12 | RESET IN (to GP1) |
-| 13 | CLOCK OUT (from GP17) | 14 | TRIG OUT (from GP18) |
-| 15 | GND | 16 | spare |
+| 1 | +9V | 2 | +9V |
+| 3 | VSYS ("5V") | 4 | VSYS |
+| 5 | GND | 6 | GND |
+| 7 | I2S BCK (GP10) | 8 | GND |
+| 9 | I2S LRCK (GP11) | 10 | GND |
+| 11 | I2S DATA (GP12) | 12 | GND |
+| 13 | CLOCK IN (to GP0) | 14 | RESET IN (to GP1) |
+| 15 | CLOCK OUT (from GP17) | 16 | TRIG OUT (from GP18) |
 
-- AGND pins connect to the DAC module's audio ground (its G pin) on the control board, and to the audio
-  ground of the fuzz / amp on the audio board; GND and AGND meet at one point on the control board
-  (at the DAC module).
 - Clock / reset inputs: the protection transistor stage sits on the **audio board** next to its jack;
   its collector (open, inverted signal) crosses the connector, and the **10 kOhm pull-up to 3V3 is on the
-  control board** (next to the Pico). Without the audio board the inputs simply read "no clock".
-- Clock / trig outputs: 3.3V logic from the Pico crosses the connector to the 5V buffer on the audio board.
+  control board**. Without the audio board the inputs simply read "no clock".
+- Clock / trig outputs: 3.3V logic from the Pico crosses to the 5V buffer on the audio board.
+- On the audio board, the analog ground of the fuzz / amp / jacks and the digital GND meet at one point
+  (at the DAC module).
+
+## 2c. DAC test header (control board)
+
+6-pin, 2.54 mm, **in the same order as the PCM5102 module's pins**, so the module plugs straight in:
+
+| Header pin | Module pin | Connect to |
+|---|---|---|
+| 1 | SCK | GND (the module makes its own clock) |
+| 2 | BCK | GP10 |
+| 3 | DIN | GP12 |
+| 4 | LCK | GP11 |
+| 5 | GND | GND |
+| 6 | VIN | VSYS |
+
+Only fit one DAC module at a time (test header **or** audio board), both share the same I2S lines.
 
 ---
 
