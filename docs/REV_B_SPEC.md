@@ -23,7 +23,7 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **Modules on headers**: Pico 2 (castellated, can also be soldered flat), PCM5102 module, display.
 - **Two boards (decided)**, plugged together with **board-to-board pin headers** (no ribbon; see 2b):
   1. **Control board**: **9V input + power switch + 5V regulator**, Pico 2, display (SPI), 20 MX keys +
-     LEDs, 4 encoders, 4 x 74HC165, 3 x 74HCT595, and a **DAC test header** (see 2c) so the board can be
+     RGB LEDs, 4 encoders, 4 x 74HC165, and a **DAC test header** (see 2c) so the board can be
      tested on its own: plug the PCM5102 module into it and listen on the module's jack.
   2. **Audio board** (smaller): **PCM5102 module** (final position), fuzz/drive, headphone amp,
      L/R line outs, clock in / reset in / clock out jacks and their circuits.
@@ -45,9 +45,8 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 
 ### Keys, LEDs and encoders (decided)
 - **20 MX keys**: 16 steps + START/STOP + SHIFT + 2 more (**[open]** what the last 2 do).
-- **One LED per key, single colour** (decided; bi-colour dropped).
-  - States: off = muted step, on = active step, **playhead blinks**; global dimming via the 595s' OE pin
-    (PWM); the firmware can add a "dim" level by refreshing quickly (cheap on core 1).
+- **One addressable RGB LED per key: SK6812** (decided), 20 in one chain. Full colour per key (e.g.
+  wave colours on the STEP page, white playhead, dim muted steps, pattern colours in the tracker).
 - **4 encoders with push switch**, read through the 165 chain (no pots, no 4051 multiplexers).
   - Encoder common (C) and switch to GND; A, B, SW each to a 165 input with a 10 kOhm pull-up to 3V3.
   - Optional hardware debounce: 10 nF from each encoder A and B input to GND.
@@ -59,13 +58,19 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
   the others to the previous chip's QH (pin 9); the last chip's QH to the Pico; /QH (pin 7) open;
   100 nF next to every chip. **74HC, not 74LS** (LS needs 5V and would put 5V on the Pico).
 
-**LEDs: 3 x 74HCT595 (SOIC-16), powered from +5V** = 24 outputs for 20 LEDs (4 spare).
-- **HCT on 5V**: its inputs accept the Pico's 3.3V signals, its outputs are 5V, so any LED colour works
-  (white / blue / true green need ~3V, too much for a 3.3V chip). Nothing goes back to the Pico, so it's safe.
-- Wiring: output -> resistor -> LED -> GND. ~4-5 mA per LED: ~680 Ohm (red / yellow / green),
-  ~390 Ohm (white / blue); tune by eye. About 35 mA per chip, under the ~70 mA limit.
-- Shift clock shared with the 165 chain; separate latch (RCLK); OE on a PWM pin for brightness.
-- 100 nF next to every chip.
+**LEDs: 20 x SK6812, one chain, data from GP6** (replaces the 74HCT595s and LED resistors).
+- **[open] Mounting:** **SK6812MINI-E** (reverse-mount, sits in a ~3.5 x 2.8 mm PCB cutout under each MX
+  switch and shines through the switch's LED window; cutouts milled with the CNC), or a flat SK6812
+  (5050 / 3535) under switches with a clear / "SMD-friendly" housing (no cutouts).
+- **Chain:** Pico GP6 -> **74HCT1G125** (single buffer, powered from VSYS, its /OE to GND) -> **330 Ohm**
+  -> DIN of LED 1; DOUT of each LED -> DIN of the next; DOUT of LED 20 open. Route it as a snake.
+  The buffer lifts the Pico's 3.3V data to 5V (the LEDs run at ~4.7-5V and want a near-5V signal).
+- **Power from VSYS:** **100 nF at every LED** (VDD to GND, right at the LED) and a **bulk capacitor**
+  (~220-470 uF) where the LED supply enters the chain.
+- **Brightness limited in firmware** (max ~20-25%): each LED can draw ~60 mA at full white (1.2 A for 20),
+  too much for the 7805 and USB; limited, it's typically ~5-10 mA each, ~100-200 mA total.
+- Driven by the RP2350's **PIO** (Adafruit NeoPixel library on arduino-pico): no CPU load, no effect on
+  audio. Colour order (GRB / GRBW) is a firmware setting.
 
 ### Pots
 - None on the control board (encoders instead). Fuzz **Drive / Tone** (dual-gang) and the optional
@@ -116,8 +121,8 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
   | Rail | Board | From | Feeds |
   |---|---|---|---|
   | 9V | control | input, after the reverse-polarity diode | 5V regulator; through the connector to the audio board (RC/LC filtered there) for fuzz/drive + headphone amp (biased at 4.5V) |
-  | VSYS (~4.7V, "5V") | control | 5V regulator via Schottky, and / or USB | 74HCT595s + LEDs, display if 5V-capable, DAC test header VIN; through the connector: DAC module VIN (filtered), clock-out buffer |
-  | 3V3 | control | Pico pin 36 (3V3 OUT) | 74HC165s, all pull-ups (keys, encoders, clock / reset inputs, 595 /OE) |
+  | VSYS (~4.7V, "5V") | control | 5V regulator via Schottky, and / or USB | SK6812 LEDs + 74HCT1G125 buffer, display if 5V-capable, DAC test header VIN; through the connector: DAC module VIN (filtered), clock-out buffer |
+  | 3V3 | control | Pico pin 36 (3V3 OUT) | 74HC165s, all pull-ups (keys, encoders, clock / reset inputs) |
 
 - Use **VSYS**, **not VBUS**, for the 5V parts (VBUS only has power while USB is plugged in).
 - **Pico pin 37 (3V3_EN) stays unconnected** (tying it to 3V3 can stop the regulator from starting).
@@ -141,9 +146,9 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 | 6 | GP4 | **display DC** (data / command) |
 | 7 | GP5 | **display CS** |
 | 8 | GND | GND |
-| 9 | GP6 | **595 SER**: pin 14 of the **first** 74HCT595 |
-| 10 | GP7 | **595 RCLK (latch)**: pin 12 of **all** 74HCT595s |
-| 11 | GP8 | **595 /OE**: pin 13 of **all** 74HCT595s (PWM dimming, active low); 10 kOhm pull-up to **3V3** so LEDs stay off during boot |
+| 9 | GP6 | **LED data**: 74HCT1G125 input -> 330 Ohm -> DIN of the first SK6812 |
+| 10 | GP7 | spare |
+| 11 | GP8 | spare |
 | 12 | GP9 | spare |
 | 13 | GND | GND |
 | 14 | GP10 | **I2S BCK**: DAC test header + connector pin 7 |
@@ -151,7 +156,7 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 | 16 | GP12 | **I2S DATA**: DAC test header + connector pin 11 |
 | 17 | GP13 | spare |
 | 18 | GND | GND |
-| 19 | GP14 | **shift clock**: pin 2 (CLK) of **all** 74HC165s **and** pin 11 (SRCLK) of **all** 74HCT595s |
+| 19 | GP14 | **165 clock**: pin 2 (CLK) of **all** 74HC165s |
 | 20 | GP15 | **165 load**: pin 1 (SH/LD) of **all** 74HC165s |
 | 21 | GP16 | **165 data in**: pin 9 (QH) of the **last** 74HC165 |
 | 22 | GP17 | **CLOCK OUT**: connector pin 15 (3.3V logic to the 5V buffer on the audio board) |
@@ -171,7 +176,7 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 | 36 | 3V3 (OUT) | **3V3 rail** (165s, pull-ups) |
 | 37 | 3V3_EN | **unconnected** |
 | 38 | GND | GND |
-| 39 | VSYS | **VSYS rail**: Schottky cathode from the 5V regulator; feeds 595s / LEDs, test header VIN, connector |
+| 39 | VSYS | **VSYS rail**: Schottky cathode from the 5V regulator; feeds SK6812s + buffer, test header VIN, connector |
 | 40 | VBUS | unconnected (USB 5V, used inside the Pico) |
 | debug pads | SWCLK / GND / SWDIO | unconnected (optional test pads) |
 
@@ -180,9 +185,8 @@ Chip chains (for reference):
   first chip -> GND, others <- previous chip's pin 9; pin 9 QH -> next chip's pin 10, last chip's -> GP16;
   pin 7 /QH open; pin 16 -> 3V3, pin 8 -> GND, 100 nF; inputs A-H (pins 11-14, 3-6) <- keys / encoders
   with 10 kOhm pull-ups to 3V3; keys and encoder commons to GND.
-- **74HCT595 x 3 (VSYS):** pin 14 SER: first chip <- GP6, others <- previous chip's pin 9 (QH');
-  pin 11 SRCLK <- GP14; pin 12 RCLK <- GP7; pin 13 /OE <- GP8; **pin 10 /SRCLR -> VSYS** (high = no clear);
-  pin 16 -> VSYS, pin 8 -> GND, 100 nF; outputs QA-QH (pins 15, 1-7) -> resistor -> LED -> GND.
+- **SK6812 x 20 (VSYS):** GP6 -> 74HCT1G125 (VCC = VSYS, /OE = GND) -> 330 Ohm -> LED 1 DIN; each DOUT ->
+  next DIN; 100 nF at every LED; bulk 220-470 uF at the start of the chain.
 
 ## 2b. Connector between the boards
 
@@ -242,8 +246,8 @@ Only fit one DAC module at a time (test header **or** audio board), both share t
 - **Granular cloud built from its own output:** the mix is recorded into a RAM buffer (several seconds), and grains are played back from it (scattered, stretched, pitched, reversed), with freeze. No audio input.
   - **[open]** Controls, e.g. position / size / density / pitch / spray / mix.
 - **Clock in + reset in:** external clock overrides the internal tempo, falls back to internal when pulses stop; resolution setting (1 / 2 / 4 / 24 ppqn).
-- Drivers: 165 chain (20 keys + 4 encoders, 1-2 kHz scan, encoder state-table decoding), 595 LEDs
-  (on/off, blinking playhead, OE dimming), SPI display (SSD1309, or the Bolymin's SPD0301 once its
+- Drivers: 165 chain (20 keys + 4 encoders, 1-2 kHz scan, encoder state-table decoding), SK6812 RGB LEDs
+  via PIO (colour states, brightness limit), SPI display (SSD1309, or the Bolymin's SPD0301 once its
   command set is confirmed).
 - **[open]** Maybe from the "something new" list: evolving / generative patterns (growth, mutation), Euclidean rhythms per track, scale lock.
 
@@ -269,6 +273,7 @@ The Rev A firmware is based on picostepseq (GPL-3). Rev B firmware that builds o
 ## 5. Open questions (summary)
 
 1. Display: 2.42" SSD1309 or Bolymin BL12864G2 (SPI decided), and its supply.
+1b. SK6812 mounting: MINI-E reverse-mount (PCB cutouts) or flat under clear-housing switches.
 2. What the 2 extra keys do (20 keys = 16 steps + START/STOP + SHIFT + 2).
 3. Analog volume pot for the headphones.
 4. Second modular output (trig) on GP18.
