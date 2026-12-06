@@ -21,10 +21,11 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **Copper pour as ground** everywhere unused: less etching, sturdier boards, lower audio noise.
 - Through-hole parts that remain (MX switches, jacks, pots) are **drilled**; the laser can etch centre marks.
 - **Modules on headers**: Pico 2 (castellated, can also be soldered flat), PCM5102 module, display.
-- **Two boards**, joined by a pin header / ribbon cable:
-  1. **Control board**: 16 MX switches + bi-colour LEDs, START/STOP, SHIFT, encoder, 165 chain, PCA9552s.
-  2. **Main board**: Pico 2, PCM5102 module, fuzz/drive, headphone amp, line outs, clock jacks, power.
-     Keeps the audio away from the switching of the LEDs and buttons.
+- **Two boards (decided)**, joined by a header / short ribbon (see section 2b for the pinout):
+  1. **Control board**: Pico 2, display (SPI), 20 MX keys + LEDs, 4 encoders, 4 x 74HC165, 3 x 74HCT595.
+  2. **Audio board** (smaller): 9V input, power switch, 5V regulator, 3V3A LDO, **PCM5102 module**,
+     fuzz/drive, headphone amp, L/R line outs, clock in / reset in / clock out jacks and their circuits.
+     The analog audio never crosses between boards; only I2S (digital) does.
 
 ### Brain
 - **Raspberry Pi Pico 2** (RP2350A: 2x Cortex-M33 with FPU, 520 KB RAM), soldered or socketed as a module.
@@ -40,49 +41,33 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
     Up to 220 mA (all pixels on), typically much less. Controller command set to be confirmed (try the
     SSD1306/SSD1309 driver first, then SH1106 / U8g2).
 
-### Keys and LEDs
-- **16 MX switches** (steps) with **16 bi-colour red/green LEDs, 3-pin, common anode** (decided: the LED
-  drivers sink current).
-  - Colours: off / green / red / amber (both), each with dim / bright / blink (see LED drivers).
-  - One resistor per LED colour (start ~1 kOhm red, ~470 Ohm green); fine balance of amber in software.
-- **START/STOP** and **SHIFT** buttons (decided), in addition to the 16 step keys.
-- **[open]** Dedicated menu buttons as well (earlier idea: each page has its own button, **SHIFT + button**
-  opens that button's second page). First proposal:
+### Keys, LEDs and encoders (decided)
+- **20 MX keys**: 16 steps + START/STOP + SHIFT + 2 more (**[open]** what the last 2 do).
+- **One LED per key, single colour** (decided; bi-colour dropped).
+  - States: off = muted step, on = active step, **playhead blinks**; global dimming via the 595s' OE pin
+    (PWM); the firmware can add a "dim" level by refreshing quickly (cheap on core 1).
+- **4 encoders with push switch**, read through the 165 chain (no pots, no 4051 multiplexers).
+  - Encoder common (C) and switch to GND; A, B, SW each to a 165 input with a 10 kOhm pull-up to 3V3.
+  - Optional hardware debounce: 10 nF from each encoder A and B input to GND.
+  - Firmware scans the chain at 1-2 kHz and decodes the encoders with a state table.
 
-  | Button | Press | SHIFT + press |
-  |---|---|---|
-  | SYNTH | voice: wave, filter, envelope | WAVE: model controls |
-  | FX | DELAY | REVERB / drift |
-  | GRAIN | granular cloud | grain extras (freeze, reverse...) |
-  | STEP | per-step settings | step length / scale |
-  | SONG | TRACKER | LOAD / SAVE |
-  | SETUP | clock, sync, LEDs | volume, misc |
-  | SHIFT | modifier | |
-  | PLAY | play / stop | |
+**Inputs: 4 x 74HC165 (SOIC-16), on the Pico's 3V3** = 32 inputs = 20 keys + 4 x (A, B, SW). Exactly full.
+- 10 kOhm pull-up to 3V3 on every input (four 8-way bussed resistor networks save soldering).
+- Pins people get wrong: **CLK INH (pin 15) to GND**; SER (pin 10) of the first chip to GND or 3V3,
+  the others to the previous chip's QH (pin 9); the last chip's QH to the Pico; /QH (pin 7) open;
+  100 nF next to every chip. **74HC, not 74LS** (LS needs 5V and would put 5V on the Pico).
 
-  Possible extras: TRACK (select voice/track), COPY, CLEAR.
-- **Inputs: 74HC165 (SOIC-16)**: 16 step keys + START/STOP + SHIFT = 18 inputs -> **3 chips** (24 inputs,
-  6 spare). A **4th chip** (footprint can be left on the board) if menu buttons are added.
-  Unused inputs tied to 3.3V (never floating).
-- **LED drivers (decided): 2 x PCA9552D** (NXP, SO-24, 16 open-drain outputs each = 32 = 16 bi-colour LEDs),
-  on the **I2C bus** (I2C1, its own bus: the display is on SPI).
-  - Addresses via A0-A2: e.g. **0x60** (LEDs of steps 1-8) and **0x61** (steps 9-16).
-  - Each output is off / on / PWM0 / PWM1: two programmable PWM levels or blink rates, shared per chip.
-    Use: **dim / bright** states and **hardware blinking** (playhead flash, record), no CPU load. Red and
-    green can sit on different PWM levels to balance amber in software.
-  - LED **anodes to 5V** (outputs are 5V tolerant; more headroom for green / blue-ish LEDs) or to 3.3V.
-  - Sinks up to ~25 mA per output; keep LEDs at ~3-6 mA each.
-  - I2C pull-ups 4.7 kOhm to 3.3V (2.2 kOhm if the bus is long), 400 kHz. RESET pin to 3.3V (or a GPIO).
-  - Menu buttons have no LEDs in this plan; a 3rd PCA9552 (address 0x62) would add 16 outputs.
-- 165 chain: 100 nF next to every chip; optional 33-100 Ohm series resistors on clock and load near the
-  Pico. Scanning the chain takes well under 0.1 ms on core 1, so it can't affect audio.
-- Encoder with push switch (menus, values), as in Rev A.
+**LEDs: 3 x 74HCT595 (SOIC-16), powered from +5V** = 24 outputs for 20 LEDs (4 spare).
+- **HCT on 5V**: its inputs accept the Pico's 3.3V signals, its outputs are 5V, so any LED colour works
+  (white / blue / true green need ~3V, too much for a 3.3V chip). Nothing goes back to the Pico, so it's safe.
+- Wiring: output -> resistor -> LED -> GND. ~4-5 mA per LED: ~680 Ohm (red / yellow / green),
+  ~390 Ohm (white / blue); tune by eye. About 35 mA per chip, under the ~70 mA limit.
+- Shift clock shared with the 165 chain; separate latch (RCLK); OE on a PWM pin for brightness.
+- 100 nF next to every chip.
 
-### Pots / encoders
-- **[open]** Pots via **2 x 74HC4051** (8 pots per analog pin = up to 16 pots, GP26 / GP27), or endless
-  encoders in the 165 chain (2 more 165s instead of the 4051s), or a mix.
-- 100 nF from each mux output (ADC pin) to ground; firmware does smoothing + hysteresis + pickup (soft takeover after loading a patch).
-- **[open]** Number of pots and what each controls (fixed, e.g. cutoff / grain density, or following the open page).
+### Pots
+- None on the control board (encoders instead). Fuzz **Drive / Tone** (dual-gang) and the optional
+  headphone volume are analog pots on the audio board. The Pico's ADC pins GP26-28 stay free.
 
 ### Audio path (decided)
 **PCM5102 module -> stereo fuzz/drive (with bypass) -> headphone amp + line outs**
@@ -108,58 +93,81 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - Grids hardware is CC-BY-SA: credit it if the circuit is reused, don't use the Mutable name.
 - **Exposed pads:** UART TX / RX / 3V3 / GND (debugging; optional DIY add-ons). No MIDI on the device itself.
 
-### Power (decided: external 9V)
-- **9V DC input, 2.1 mm barrel jack, centre negative** (guitar-pedal standard, so pedal supplies work).
-- **Reverse-polarity protection** (series Schottky, or a P-channel MOSFET for no voltage loss), plus
+### Power (decided: external 9V, linear regulators, no buck)
+- **9V DC input, 2.1 mm barrel jack, centre negative** (guitar-pedal standard), on the audio board, with a
+  **power switch**.
+- **Reverse-polarity protection** (series Schottky, or a P-channel MOSFET for no voltage loss), plus a
   bulk capacitor (~100 uF) and 100 nF at the input.
-- **9V -> 5V with a small buck (switching) module** on headers (e.g. MP1584-type): worst case ~400-500 mA
-  (display up to 220 mA, LEDs, Pico, audio); a 7805 would burn ~2 W. Filter its output (ferrite / small
-  LC + capacitors).
+- **9V -> 5V: linear regulator** (7805 / 78M05 / LM1117-5.0), quiet (no switching noise). Typical load
+  ~200 mA -> ~0.8 W of heat: TO-220 with a small heatsink, or DPAK / SOT-223 on a large copper area.
+- **Rails:**
+
+  | Rail | From | Feeds |
+  |---|---|---|
+  | 9V | input, RC/LC filtered | fuzz/drive, headphone amp (biased at 4.5V: headroom for the DAC's full output) |
+  | +5V | 5V regulator (audio board) | Pico VSYS (through a Schottky), 74HCT595s + LEDs, clock-out buffer, display if 5V-capable |
+  | 3V3 | Pico pin 36 (3V3 OUT) | 74HC165s, pull-ups, clock-input pull-ups |
+  | 3V3A | separate LDO (audio board), e.g. AP2112K-3.3 / MCP1700-3302 | DAC module only |
+
 - **Pico 2: 5V into VSYS through a Schottky diode**, so USB can stay plugged in for programming and the
   Serial monitor at the same time.
-- **3.3V LDOs after the 5V**: one for the DAC module (clean), and **[open]** one for the display.
-- **Analog stage (fuzz/drive + headphone amp) from filtered 9V**, biased at 4.5V: more headroom, so the
-  PCM5102's ~+-3V peaks fit without dividing the signal down. RC/LC filter on this 9V branch (pedal
-  supplies, especially daisy chains, can be noisy).
-- Clock out buffer from the 5V rail (5V pulses).
+- Use the board's own **+5V**, **not VBUS** (VBUS is only powered when a USB cable is plugged in).
+- **Pico pin 37 (3V3_EN) stays unconnected** (tying it to 3V3 can stop the regulator from starting).
+- Never connect two 3.3V supplies together; one common GND.
+- **[open]** Display supply: many 2.42" modules accept 5V (own regulator); the Bolymin needs 3.3V and can
+  draw up to 220 mA, so it would get its own LDO (e.g. LM1117-3.3, SOT-223).
 
 ---
 
-## 2. Pin map (Pico 2, all 26 free GPIOs used)
+## 2. Pin map (Pico 2, on the control board)
 
 | GPIO | Function | Notes |
 |---|---|---|
-| GP0 | clock in | from input transistor stage (inverted) |
-| GP1 | reset in | from input transistor stage (inverted) |
+| GP0 | clock in | from the input transistor stage on the audio board (inverted) |
+| GP1 | reset in | from the input transistor stage on the audio board (inverted) |
 | GP2 | display SCK | SPI0 SCK |
 | GP3 | display MOSI | SPI0 TX |
 | GP4 | display DC | data / command |
 | GP5 | display CS | SPI0 CSn |
-| GP6 | LED drivers SDA | I2C1 (2 x PCA9552) |
-| GP7 | LED drivers SCL | I2C1 |
-| GP8 | mux S0 | shared by both 4051s |
-| GP9 | mux S1 | |
+| GP6 | 595 data (SER) | first 74HCT595 in the chain |
+| GP7 | 595 latch (RCLK) | |
+| GP8 | 595 OE (PWM) | global LED brightness (active low) |
+| GP9 | spare | |
 | GP10 | I2S BCK | PIO; LRCK must be BCK + 1 |
 | GP11 | I2S LRCK | |
-| GP12 | I2S DATA | to the PCM5102 module DIN |
-| GP13 | mux S2 | |
-| GP14 | 165 clock (CLK) | |
+| GP12 | I2S DATA | to the PCM5102 module on the audio board |
+| GP13 | spare | |
+| GP14 | shift clock | shared: 165 CLK and 595 SRCLK |
 | GP15 | 165 load (SH/LD) | |
 | GP16 | 165 data in (QH) | last 165 in the chain |
-| GP17 | clock out | to 5V output buffer |
+| GP17 | clock out | to the 5V output buffer on the audio board |
 | GP18 | trig out / spare | **[open]** 2nd modular output |
-| GP19 | encoder A | |
-| GP20 | encoder B | |
-| GP21 | encoder switch | |
-| GP22 | display RST | or tie RST to RUN / an RC reset and use GP22 as spare |
-| GP26 | ADC: mux 1 out | pots 1-8 |
-| GP27 | ADC: mux 2 out | pots 9-16 (if fitted) |
-| GP28 | ADC spare | e.g. a direct pot, or expansion |
+| GP19-21 | spare | (the encoders are on the 165 chain) |
+| GP22 | display RST | or an RC reset and GP22 spare |
+| GP26-28 | spare (ADC-capable) | e.g. a direct pot later |
 
 GP23-25 and GP29 are used inside the Pico 2 module (power control, VBUS sense, LED, VSYS sense).
 
-The UART debug pads from the earlier draft are dropped (pins are full; the USB Serial monitor is used for
-debugging). If they're wanted back, GP18 / GP22 can become UART pads when not used otherwise.
+## 2b. Connector between the boards (proposal)
+
+2x8 pin header / 16-way ribbon, as short as practical. Power flows from the audio board to the control
+board; GND wires sit between the I2S signals.
+
+| Pin | Signal | Pin | Signal |
+|---|---|---|---|
+| 1 | +5V | 2 | +5V |
+| 3 | GND | 4 | GND |
+| 5 | I2S BCK (GP10) | 6 | GND |
+| 7 | I2S LRCK (GP11) | 8 | GND |
+| 9 | I2S DATA (GP12) | 10 | GND |
+| 11 | CLOCK IN (to GP0) | 12 | RESET IN (to GP1) |
+| 13 | CLOCK OUT (from GP17) | 14 | TRIG OUT (from GP18) |
+| 15 | GND | 16 | spare |
+
+- Clock / reset inputs: the protection transistor stage sits on the **audio board** next to its jack;
+  its collector (open, inverted signal) crosses the connector, and the **10 kOhm pull-up to 3V3 is on the
+  control board** (next to the Pico).
+- Clock / trig outputs: 3.3V logic from the Pico crosses the connector to the 5V buffer on the audio board.
 
 ---
 
@@ -182,8 +190,9 @@ debugging). If they're wanted back, GP18 / GP22 can become UART pads when not us
 - **Granular cloud built from its own output:** the mix is recorded into a RAM buffer (several seconds), and grains are played back from it (scattered, stretched, pitched, reversed), with freeze. No audio input.
   - **[open]** Controls, e.g. position / size / density / pitch / spray / mix.
 - **Clock in + reset in:** external clock overrides the internal tempo, falls back to internal when pulses stop; resolution setting (1 / 2 / 4 / 24 ppqn).
-- Drivers: 165 keys, PCA9552 LEDs (dim / bright / blink states), 4051 pots (smoothing, hysteresis, pickup),
-  SPI display (SSD1309, or the Bolymin's SPD0301 once its command set is confirmed).
+- Drivers: 165 chain (20 keys + 4 encoders, 1-2 kHz scan, encoder state-table decoding), 595 LEDs
+  (on/off, blinking playhead, OE dimming), SPI display (SSD1309, or the Bolymin's SPD0301 once its
+  command set is confirmed).
 - **[open]** Maybe from the "something new" list: evolving / generative patterns (growth, mutation), Euclidean rhythms per track, scale lock.
 
 ### RAM budget (Pico 2, 520 KB)
@@ -207,12 +216,11 @@ The Rev A firmware is based on picostepseq (GPL-3). Rev B firmware that builds o
 
 ## 5. Open questions (summary)
 
-1. Display: 2.42" SSD1309 or Bolymin BL12864G2 (SPI decided).
-2. Menu buttons in addition to START/STOP and SHIFT (needs a 4th 165)?
-3. Pots, encoders or a mix; how many, fixed or page-dependent.
-4. Analog volume pot for the headphones.
-5. Second modular output (trig) on GP18.
-6. Voices as tracks, polyphony, or a mix?
-7. Granular controls.
-8. Sample rate: 22.05 or 32 kHz.
-9. Which generative / "something new" features go in.
+1. Display: 2.42" SSD1309 or Bolymin BL12864G2 (SPI decided), and its supply.
+2. What the 2 extra keys do (20 keys = 16 steps + START/STOP + SHIFT + 2).
+3. Analog volume pot for the headphones.
+4. Second modular output (trig) on GP18.
+5. Voices as tracks, polyphony, or a mix.
+6. Granular controls.
+7. Sample rate: 22.05 or 32 kHz.
+8. Which generative / "something new" features go in.
