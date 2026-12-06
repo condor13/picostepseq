@@ -33,15 +33,33 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **Raspberry Pi Pico 2** (RP2350A: 2x Cortex-M33 with FPU, 520 KB RAM), soldered or socketed as a module.
 - Core 0: audio + sequencer. Core 1: UI (display, keys, LEDs, pots).
 
-### Display
-- **Interface (decided): SPI** (full screen in ~1 ms; keeps the I2C bus free for the LED drivers).
-  Pins: SCK, MOSI, DC, CS, RST (see pin map).
-- **[open]** Which bigger 128x64 OLED (same resolution as Rev A, so the page UI carries over):
-  - **2.42" SSD1309 module**, set to SPI (check the interface jumpers / resistors, 3.3V logic); or
-  - **Bolymin BL12864G2** (SPD0301 controller, 60 x 30 mm viewing area, 3.3V), SPI variant or set to SPI
-    (the datasheet's pin table is the 6800 parallel version). Pin 19 (DISF/VCC) high to turn the panel on.
-    Up to 220 mA (all pixels on), typically much less. Controller command set to be confirmed (try the
-    SSD1306/SSD1309 driver first, then SH1106 / U8g2).
+### Display (decided: Raystar REX012864J, 2.42", SPI)
+- **Raystar REX012864JYPP3N00000**: 2.42" OLED, 128x64, **SSD1309**, yellow (the "Y"; W = white,
+  B = blue, ... in the part number). Same resolution as Rev A, so the page UI carries over.
+- **A module on a PCB** (75 x 52.7 x 8.5 mm, 4 mounting holes, active area 55.01 x 27.49 mm), with a
+  **20-pin header at 2.54 mm**. No FPC, no external high voltage needed (generated on the module).
+  Same outline as the Bolymin BL12864G2, so the two are interchangeable.
+- **Supply 3.0-3.3V only (absolute max 4V)**, ~135 mA typ / 150 mA max at 50% pixels on. Gets its **own
+  3.3V LDO from VSYS** (e.g. AP2112K-3.3 SOT-23-5, or LM1117-3.3 SOT-223), not the Pico's 3V3.
+  10 uF + 100 nF at the module's VDD pin.
+- **Ships in 8080 parallel mode**; must be switched to **SPI** (usually solder jumpers / 0 Ohm resistors on
+  the back of the module; **[open]** check on the actual module).
+- Wiring in SPI mode:
+
+  | Display pin | Signal | Connect to |
+  |---|---|---|
+  | 1 | VDD | display 3.3V LDO |
+  | 2 | VSS | GND |
+  | 4 | D0 = SCLK | GP2 (Pico pin 4) |
+  | 5 | D1 = SDIN (MOSI) | GP3 (Pico pin 5) |
+  | 6-11 | D2-D7 | GND (usual SSD1309 SPI wiring; check the module's jumper notes) |
+  | 12 | CS | GP5 (Pico pin 7) |
+  | 14 | /RES | GP22 (Pico pin 29) |
+  | 15 | R/W | GND |
+  | 16 | D/C | GP4 (Pico pin 6) |
+  | 17 | E | GND |
+  | 19 | DISP | 3.3V (display on) |
+  | 3, 13, 18, 20 | NC | not connected |
 
 ### Keys, LEDs and encoders (decided)
 - **20 MX keys**: 16 steps + START/STOP + SHIFT + 2 more (**[open]** what the last 2 do).
@@ -121,7 +139,7 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
   | Rail | Board | From | Feeds |
   |---|---|---|---|
   | 9V | control | input, after the reverse-polarity diode | 5V regulator; through the connector to the audio board (RC/LC filtered there) for fuzz/drive + headphone amp (biased at 4.5V) |
-  | VSYS (~4.7V, "5V") | control | 5V regulator via Schottky, and / or USB | SK6812 LEDs + 74HCT1G125 buffer, display if 5V-capable, DAC test header VIN; through the connector: DAC module VIN (filtered), clock-out buffer |
+  | VSYS (~4.7V, "5V") | control | 5V regulator via Schottky, and / or USB | SK6812 LEDs + 74HCT1G125 buffer, display 3.3V LDO, DAC test header VIN; through the connector: DAC module VIN (filtered), clock-out buffer |
   | 3V3 | control | Pico pin 36 (3V3 OUT) | 74HC165s, all pull-ups (keys, encoders, clock / reset inputs) |
 
 - Use **VSYS**, **not VBUS**, for the 5V parts (VBUS only has power while USB is plugged in).
@@ -129,8 +147,8 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - Never connect two 3.3V supplies together; one common GND.
 - With only USB connected, the audio board's fuzz/headphone stage has no 9V: use the DAC test header
   (or plug in the 9V supply) for sound.
-- **[open]** Display supply: many 2.42" modules accept 5V (own regulator) -> VSYS; the Bolymin needs
-  3.3V and can draw up to 220 mA, so it would get its own LDO from VSYS (e.g. LM1117-3.3, SOT-223).
+- **Display 3.3V LDO** from VSYS (AP2112K-3.3 or LM1117-3.3): the REX012864J needs 3.0-3.3V (max 4V),
+  ~135-150 mA.
 
 ---
 
@@ -252,8 +270,7 @@ Only fit one DAC module at a time (test header **or** audio board), both share t
   - **[open]** Controls, e.g. position / size / density / pitch / spray / mix.
 - **Clock in + reset in:** external clock overrides the internal tempo, falls back to internal when pulses stop; resolution setting (1 / 2 / 4 / 24 ppqn).
 - Drivers: 165 chain (20 keys + 4 encoders, 1-2 kHz scan, encoder state-table decoding), SK6812 RGB LEDs
-  via PIO (colour states, brightness limit), SPI display (SSD1309, or the Bolymin's SPD0301 once its
-  command set is confirmed).
+  via PIO (colour states, brightness limit), SPI display (SSD1309).
 - **[open]** Maybe from the "something new" list: evolving / generative patterns (growth, mutation), Euclidean rhythms per track, scale lock.
 
 ### RAM budget (Pico 2, 520 KB)
@@ -277,7 +294,7 @@ The Rev A firmware is based on picostepseq (GPL-3). Rev B firmware that builds o
 
 ## 5. Open questions (summary)
 
-1. Display: 2.42" SSD1309 or Bolymin BL12864G2 (SPI decided), and its supply.
+1. Display: Raystar REX012864J decided; check how its SPI jumpers are set on the actual module.
 1b. SK6812 mounting: MINI-E reverse-mount (PCB cutouts) or flat under clear-housing switches.
 2. What the 2 extra keys do (20 keys = 16 steps + START/STOP + SHIFT + 2).
 3. Analog volume pot for the headphones.
