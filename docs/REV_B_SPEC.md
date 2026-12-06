@@ -185,8 +185,13 @@ Chip chains (for reference):
   first chip -> GND, others <- previous chip's pin 9; pin 9 QH -> next chip's pin 10, last chip's -> GP16;
   pin 7 /QH open; pin 16 -> 3V3, pin 8 -> GND, 100 nF; inputs A-H (pins 11-14, 3-6) <- keys / encoders
   with 10 kOhm pull-ups to 3V3; keys and encoder commons to GND.
-- **SK6812 x 20 (VSYS):** GP6 -> 74HCT1G125 (VCC = VSYS, /OE = GND) -> 330 Ohm -> LED 1 DIN; each DOUT ->
-  next DIN; 100 nF at every LED; bulk 220-470 uF at the start of the chain.
+- **SK6812 x 20 (VSYS):** GP6 -> 74HCT1G125 -> 330 Ohm -> LED 1 DIN; each DOUT -> next DIN; 100 nF at every
+  LED; bulk 220-470 uF at the start of the chain.
+- **74HCT1G125 (SOT-23-5), 3.3V -> 5V level shifter for the LED data:** pin 1 /OE -> GND; pin 2 A <- GP6
+  (Pico pin 9); pin 3 GND; pin 4 Y -> 330 Ohm -> LED 1 DIN; pin 5 VCC -> VSYS; 100 nF from pin 5 to GND.
+  If SOT-23-5 (0.95 mm pitch) is too fine for the home process: **74HCT125 (SOIC-14)**, one buffer used
+  (pin 1 /OE1 -> GND, pin 2 A1 <- GP6, pin 3 Y1 -> 330 Ohm -> LED 1, pin 14 VCC -> VSYS, pin 7 GND);
+  unused inputs and /OE pins -> GND.
 
 ## 2b. Connector between the boards
 
