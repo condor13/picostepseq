@@ -97,7 +97,7 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - **Inputs:** based on Mutable Grids' transistor input stage, pulled up to **3.3V** (not 5V). Inverting, so the firmware reads it inverted. Protects against +-12V Eurorack signals.
 - **Outputs:** **5V** pulses via an NPN stage or a 5V buffer (e.g. 74HCT1G125 powered from 5V) with ~1 kOhm series resistor, short-circuit safe.
 - Grids hardware is CC-BY-SA: credit it if the circuit is reused, don't use the Mutable name.
-- **Exposed pads:** UART TX / RX / 3V3 / GND (debugging; optional DIY add-ons). No MIDI on the device itself.
+- No MIDI and no UART pads (pins are used; the USB Serial monitor is used for debugging).
 
 ### Power (decided: external 9V, linear regulators, no buck; control board also runs from USB alone)
 - **9V DC input, 2.1 mm barrel jack, centre negative** (guitar-pedal standard), on the audio board, with a
@@ -125,20 +125,6 @@ Identity (working sentence): *an ambient FM groovebox whose melodies dissolve in
 - Never connect two 3.3V supplies together; one common GND.
 - **[open]** Display supply: many 2.42" modules accept 5V (own regulator) -> VSYS; the Bolymin needs
   3.3V and can draw up to 220 mA, so it would get its own LDO from VSYS (e.g. LM1117-3.3, SOT-223).
-
----|---|---|
-  | 9V | input, RC/LC filtered | fuzz/drive, headphone amp (biased at 4.5V: headroom for the DAC's full output) |
-  | +5V | 5V regulator (audio board) | Pico VSYS (through a Schottky), 74HCT595s + LEDs, clock-out buffer, display if 5V-capable |
-  | 3V3 | Pico pin 36 (3V3 OUT) | 74HC165s, pull-ups, clock-input pull-ups |
-  | 3V3A | separate LDO (audio board), e.g. AP2112K-3.3 / MCP1700-3302 | DAC module only |
-
-- **Pico 2: 5V into VSYS through a Schottky diode**, so USB can stay plugged in for programming and the
-  Serial monitor at the same time.
-- Use the board's own **+5V**, **not VBUS** (VBUS is only powered when a USB cable is plugged in).
-- **Pico pin 37 (3V3_EN) stays unconnected** (tying it to 3V3 can stop the regulator from starting).
-- Never connect two 3.3V supplies together; one common GND.
-- **[open]** Display supply: many 2.42" modules accept 5V (own regulator); the Bolymin needs 3.3V and can
-  draw up to 220 mA, so it would get its own LDO (e.g. LM1117-3.3, SOT-223).
 
 ---
 
@@ -193,21 +179,6 @@ connected; analog audio has its own ground wires next to it.
 - Clock / reset inputs: the protection transistor stage sits on the **audio board** next to its jack;
   its collector (open, inverted signal) crosses the connector, and the **10 kOhm pull-up to 3V3 is on the
   control board** (next to the Pico). Without the audio board the inputs simply read "no clock".
-- Clock / trig outputs: 3.3V logic from the Pico crosses the connector to the 5V buffer on the audio board.
-
----|---|---|---|
-| 1 | +5V | 2 | +5V |
-| 3 | GND | 4 | GND |
-| 5 | I2S BCK (GP10) | 6 | GND |
-| 7 | I2S LRCK (GP11) | 8 | GND |
-| 9 | I2S DATA (GP12) | 10 | GND |
-| 11 | CLOCK IN (to GP0) | 12 | RESET IN (to GP1) |
-| 13 | CLOCK OUT (from GP17) | 14 | TRIG OUT (from GP18) |
-| 15 | GND | 16 | spare |
-
-- Clock / reset inputs: the protection transistor stage sits on the **audio board** next to its jack;
-  its collector (open, inverted signal) crosses the connector, and the **10 kOhm pull-up to 3V3 is on the
-  control board** (next to the Pico).
 - Clock / trig outputs: 3.3V logic from the Pico crosses the connector to the 5V buffer on the audio board.
 
 ---
