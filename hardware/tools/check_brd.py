@@ -38,7 +38,8 @@ outl=[w for w in R.find('.//plain').iter('wire') if w.get('layer')=='20']
 segs=[arc_line(float(w.get('x1')),float(w.get('y1')),float(w.get('x2')),float(w.get('y2')),float(w.get('curve') or 0)) for w in outl]
 from shapely.ops import polygonize, linemerge
 from shapely.ops import unary_union as UU
-polys=list(polygonize(UU(segs)))
+_u=UU(segs).buffer(0.05)
+polys=[Polygon(r).buffer(0.05) for r in _u.interiors] if _u.geom_type=='Polygon' else list(polygonize(UU(segs)))
 board=max(polys,key=lambda p:p.area) if polys else None
 edge=board.exterior if board else UU(segs)
 widths=collections.defaultdict(list); vias=[]
