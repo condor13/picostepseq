@@ -22,7 +22,7 @@ def draw_holes(d,g,fill):
         if p.geom_type=='Polygon':
             for i in p.interiors: d.polygon([P(*c) for c in i.coords],fill=fill)
 font_path=os.path.join(os.path.dirname(matplotlib.__file__),'mpl-data/fonts/ttf/DejaVuSans-Bold.ttf')
-MASK=(22,22,24); COPPER=(40,40,44); FILLC=(30,30,33); PAD=(196,198,200); SILK=(238,238,232); HOLE=(6,6,6)
+MASK=(22,22,24); COPPER=(62,62,68); FILLC=(36,36,40); PAD=(196,198,200); SILK=(238,238,232); HOLE=(6,6,6)
 holes=[]
 for en,e in B.elements.items():
     p=B.pkg(e)

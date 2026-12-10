@@ -77,12 +77,13 @@ bm=bmesh.new(); vs=[bm.verts.new((x,y,0)) for x,y in out]; f=bm.faces.new(vs)
 if f.normal.z<0: f.normal_flip()
 r=bmesh.ops.extrude_face_region(bm,geom=[f]); top=[g for g in r['geom'] if isinstance(g,bmesh.types.BMVert)]
 for v in top: v.co.z=T
-bm.normal_update()
+bmesh.ops.recalc_face_normals(bm,faces=bm.faces[:]); bm.normal_update()
 uv=bm.loops.layers.uv.new()
 W_,H_=meta['maxx']-meta['minx'],meta['maxy']-meta['miny']
 for fc in bm.faces:
     for l in fc.loops: l[uv].uv=((l.vert.co.x-meta['minx'])/W_,(l.vert.co.y-meta['miny'])/H_)
-    fc.material_index=0 if fc.normal.z>0.5 else (1 if fc.normal.z<-0.5 else 2)
+    zc=sum(v.co.z for v in fc.verts)/len(fc.verts); horiz=abs(fc.normal.z)>0.5
+    fc.material_index=(0 if zc>T/2 else 1) if horiz else 2
 me=bpy.data.meshes.new('board'); bm.to_mesh(me); bm.free(); board=bpy.data.objects.new('board',me); bpy.context.collection.objects.link(board)
 def texmat(name,path):
     m=bpy.data.materials.new(name); m.use_nodes=True; nt=m.node_tree; b=nt.nodes['Principled BSDF']
@@ -93,7 +94,7 @@ def texmat(name,path):
     mr=nt.nodes.new('ShaderNodeMapRange'); mr.inputs['From Min'].default_value=0.0; mr.inputs['From Max'].default_value=0.6
     mr.inputs['To Min'].default_value=0.42; mr.inputs['To Max'].default_value=0.5
     nt.links.new(sep.outputs[0],mr.inputs['Value']); nt.links.new(mr.outputs[0],b.inputs['Roughness'])
-    b.inputs['Coat Weight'].default_value=0.15
+    b.inputs['Coat Weight'].default_value=0.05
     return m
 board.data.materials.append(texmat('top',texp+'_top.png')); board.data.materials.append(texmat('bot',texp+'_bot.png')); board.data.materials.append(M['edge'])
 # ---------- components
@@ -109,7 +110,9 @@ def step_led(i):
     if i in active: return led_mat('led%d'%i,srgb('#19e0c0'),4)
     if i>16: return led_mat('led%d'%i,srgb('#ff7a2b'),3)
     return led_mat('led%d'%i,srgb('#1a2a3a'),0.6)
-for name,pkg,x,y,rot in els:
+import os
+BARE=os.environ.get('BARE')=='1'
+for name,pkg,x,y,rot in (els if not BARE else []):
     o=[]
     if pkg=='CHERRY-MX':
         i=int(name[2:]); lm=step_led(i)
@@ -171,9 +174,9 @@ for name,pkg,x,y,rot in els:
             o+= [bx(sx,sy,1.2,(max(xs)+min(xs))/2,(max(ys)+min(ys))/2,0,M['chip'],bev=0.08)]
     if o: place(o,x,y,rot)
 # ---------- floor, lights, camera
-bpy.ops.mesh.primitive_plane_add(size=4000,location=(75,40,-14)); bpy.context.object.data.materials.append(M['floor'])
+bpy.ops.mesh.primitive_plane_add(size=4000,location=(75,40,-14 if not BARE else -0.01)); bpy.context.object.data.materials.append(M['floor'])
 # standoffs under board corners so it floats over floor
-for hx,hy,d in meta['holes']:
+for hx,hy,d in (meta['holes'] if not BARE else []):
     o=cy(2.75,14-0.0,hx,hy,-14,M['gold'],n=6)
 w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(0.012,0.013,0.016,1)
 def area(name,loc,size,energy,color=(1,1,1),rot=None,target=(75,40,0)):
@@ -191,15 +194,19 @@ elif view=='low':
     cam.lens=70; co.location=(250,-190,95); tgt=Vector((88,46,6))
 elif view=='bottom':
     cam.lens=55; co.location=(-60,-150,-160); tgt=Vector((74,41,-3))
+elif view=='botortho':
+    cam.type='ORTHO'; cam.ortho_scale=190; co.location=(74,41,-500); tgt=Vector((74,41,0))
+if view in ('bottom','botortho'):
+    area('bkey',(-80,-120,-300),260,1.6e6,(1,0.97,0.93),target=(75,40,0)); area('bfill',(260,200,-200),200,6e5,(0.85,0.9,1),target=(75,40,0))
 co.rotation_euler=(tgt-co.location).to_track_quat('-Z','Y').to_euler()
-if view!='top':
+if view not in ('top','botortho'):
     cam.dof.use_dof=True; cam.dof.focus_distance=(tgt-co.location).length; cam.dof.aperture_fstop=5.6
-if view=='bottom':
+if view in ('bottom','botortho'):
     bpy.data.objects['Plane'].hide_render=True
 sc.render.engine='CYCLES'; sc.cycles.device='CPU'; sc.cycles.samples=SPP; sc.cycles.use_denoising=True
 try: sc.cycles.denoiser='OPENIMAGEDENOISE'
 except Exception: pass
-sc.render.resolution_x=RES; sc.render.resolution_y=int(RES*(0.625 if view!='top' else 0.62)); sc.render.film_transparent=False
+sc.render.resolution_x=RES; sc.render.resolution_y=int(RES*(0.625 if view not in ('top','botortho') else 0.62)); sc.render.film_transparent=False
 sc.view_settings.view_transform='AgX'; sc.view_settings.look='AgX - Medium High Contrast' if 'AgX - Medium High Contrast' in [i.identifier for i in sc.view_settings.bl_rna.properties['look'].enum_items] else 'None'
 sc.render.filepath=outp; sc.cycles.max_bounces=6
 bpy.ops.render.render(write_still=True)
