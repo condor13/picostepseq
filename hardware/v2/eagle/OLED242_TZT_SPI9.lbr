@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE eagle SYSTEM "eagle.dtd">
+<eagle version="7.7.0">
+<drawing>
+<settings>
+<setting alwaysvectorfont="no"/>
+<setting verticaltext="up"/>
+</settings>
+<grid distance="25" unitdist="mil" unit="mil" style="lines" multiple="1" display="yes" altdistance="12.5" altunitdist="mil" altunit="mil"/> 
+<layers>
+<layer number="1" name="Top" color="4" fill="1" visible="yes" active="yes"/>
+<layer number="2" name="Route2" color="1" fill="3" visible="no" active="yes"/>
+<layer number="3" name="Route3" color="4" fill="3" visible="no" active="yes"/>
+<layer number="14" name="Route14" color="1" fill="6" visible="no" active="yes"/>
+<layer number="15" name="Route15" color="4" fill="6" visible="no" active="yes"/>
+<layer number="16" name="Bottom" color="1" fill="1" visible="yes" active="yes"/>
+<layer number="17" name="Pads" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="18" name="Vias" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="19" name="Unrouted" color="6" fill="1" visible="yes" active="yes"/>
+<layer number="20" name="Dimension" color="15" fill="1" visible="yes" active="yes"/>
+<layer number="21" name="tPlace" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="22" name="bPlace" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="23" name="tOrigins" color="15" fill="1" visible="yes" active="yes"/>
+<layer number="24" name="bOrigins" color="15" fill="1" visible="yes" active="yes"/>
+<layer number="25" name="tNames" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="26" name="bNames" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="27" name="tValues" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="28" name="bValues" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="29" name="tStop" color="7" fill="3" visible="no" active="yes"/>
+<layer number="30" name="bStop" color="7" fill="6" visible="no" active="yes"/>
+<layer number="31" name="tCream" color="7" fill="4" visible="no" active="yes"/>
+<layer number="32" name="bCream" color="7" fill="5" visible="no" active="yes"/>
+<layer number="33" name="tFinish" color="6" fill="3" visible="no" active="yes"/>
+<layer number="34" name="bFinish" color="6" fill="6" visible="no" active="yes"/>
+<layer number="35" name="tGlue" color="7" fill="4" visible="no" active="yes"/>
+<layer number="36" name="bGlue" color="7" fill="5" visible="no" active="yes"/>
+<layer number="37" name="tTest" color="7" fill="1" visible="no" active="yes"/>
+<layer number="38" name="bTest" color="7" fill="1" visible="no" active="yes"/>
+<layer number="39" name="tKeepout" color="4" fill="11" visible="no" active="yes"/>
+<layer number="40" name="bKeepout" color="1" fill="11" visible="no" active="yes"/>
+<layer number="41" name="tRestrict" color="4" fill="10" visible="no" active="yes"/>
+<layer number="42" name="bRestrict" color="1" fill="10" visible="no" active="yes"/>
+<layer number="43" name="vRestrict" color="2" fill="10" visible="no" active="yes"/>
+<layer number="44" name="Drills" color="7" fill="1" visible="no" active="yes"/>
+<layer number="45" name="Holes" color="7" fill="1" visible="no" active="yes"/>
+<layer number="46" name="Milling" color="3" fill="1" visible="no" active="yes"/>
+<layer number="47" name="Measures" color="7" fill="1" visible="no" active="yes"/>
+<layer number="48" name="Document" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="49" name="Reference" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="50" name="dxf" color="7" fill="1" visible="no" active="no"/>
+<layer number="51" name="tDocu" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="52" name="bDocu" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="53" name="tGND_GNDA" color="7" fill="9" visible="no" active="no"/>
+<layer number="54" name="bGND_GNDA" color="1" fill="9" visible="no" active="no"/>
+<layer number="56" name="wert" color="7" fill="1" visible="no" active="no"/>
+<layer number="57" name="tCAD" color="7" fill="1" visible="no" active="no"/>
+<layer number="59" name="tCarbon" color="7" fill="1" visible="no" active="no"/>
+<layer number="60" name="bCarbon" color="7" fill="1" visible="no" active="no"/>
+<layer number="90" name="Modules" color="5" fill="1" visible="yes" active="yes"/>
+<layer number="91" name="Nets" color="2" fill="1" visible="yes" active="yes"/>
+<layer number="92" name="Busses" color="1" fill="1" visible="yes" active="yes"/>
+<layer number="93" name="Pins" color="2" fill="1" visible="no" active="yes"/>
+<layer number="94" name="Symbols" color="4" fill="1" visible="yes" active="yes"/>
+<layer number="95" name="Names" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="96" name="Values" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="97" name="Info" color="7" fill="1" visible="yes" active="yes"/>
+<layer number="98" name="Guide" color="6" fill="1" visible="yes" active="yes"/>
+<layer number="99" name="SpiceOrder" color="7" fill="1" visible="no" active="no"/>
+<layer number="100" name="Muster" color="7" fill="1" visible="no" active="no"/>
+<layer number="113" name="ReferenceLS" color="7" fill="1" visible="no" active="no"/>
+<layer number="118" name="Rect_Pads" color="7" fill="1" visible="no" active="no"/>
+<layer number="153" name="FabDoc1" color="6" fill="1" visible="no" active="no"/>
+<layer number="154" name="FabDoc2" color="2" fill="1" visible="no" active="no"/>
+<layer number="155" name="FabDoc3" color="7" fill="15" visible="no" active="no"/>
+<layer number="201" name="201bmp" color="2" fill="1" visible="no" active="no"/>
+<layer number="202" name="202bmp" color="3" fill="1" visible="no" active="no"/>
+<layer number="217" name="217bmp" color="18" fill="1" visible="no" active="no"/>
+<layer number="218" name="218bmp" color="19" fill="1" visible="no" active="no"/>
+<layer number="219" name="219bmp" color="20" fill="1" visible="no" active="no"/>
+<layer number="220" name="220bmp" color="21" fill="1" visible="no" active="no"/>
+<layer number="221" name="221bmp" color="22" fill="1" visible="no" active="no"/>
+<layer number="222" name="222bmp" color="23" fill="1" visible="no" active="no"/>
+<layer number="223" name="223bmp" color="24" fill="1" visible="no" active="no"/>
+<layer number="224" name="224bmp" color="25" fill="1" visible="no" active="no"/>
+<layer number="231" name="Eagle3D_PG1" color="7" fill="1" visible="no" active="no"/>
+<layer number="232" name="Eagle3D_PG2" color="7" fill="1" visible="no" active="no"/>
+<layer number="233" name="Eagle3D_PG3" color="7" fill="1" visible="no" active="no"/>
+<layer number="250" name="Descript" color="7" fill="1" visible="no" active="no"/>
+<layer number="251" name="SMDround" color="7" fill="1" visible="no" active="no"/>
+</layers>
+<library>
+<description>&lt;b&gt;TZT 2.42" OLED 128x64, SPI, 9-pin&lt;/b&gt; (SSD1309-type, with font chip on CS2/FSO).&lt;br&gt;
+Wiring: SCL=SPI clock, SDA=MOSI, CS1=display chip select, DC, RES. Tie CS2 HIGH (font chip off), leave FSO open.</description>
+<packages>
+<package name="OLED242_TZT_SPI9">
+<description>TZT 2.42" 128x64 OLED module, SPI, 9-pin 2.54 mm header (pin 1 = GND at the top). PCB 72 x 43 mm, 4 holes 2.8 mm, 2.1 mm from the edges. Origin = module centre. Seen from the top (display side up).</description>
+<pad name="1" x="-33.500" y="10.160" drill="1" diameter="1.778" shape="square"/>
+<pad name="2" x="-33.500" y="7.620" drill="1" diameter="1.778"/>
+<pad name="3" x="-33.500" y="5.080" drill="1" diameter="1.778"/>
+<pad name="4" x="-33.500" y="2.540" drill="1" diameter="1.778"/>
+<pad name="5" x="-33.500" y="0.000" drill="1" diameter="1.778"/>
+<pad name="6" x="-33.500" y="-2.540" drill="1" diameter="1.778"/>
+<pad name="7" x="-33.500" y="-5.080" drill="1" diameter="1.778"/>
+<pad name="8" x="-33.500" y="-7.620" drill="1" diameter="1.778"/>
+<pad name="9" x="-33.500" y="-10.160" drill="1" diameter="1.778"/>
+<hole x="-33.900" y="-19.400" drill="2.8"/>
+<circle x="-33.900" y="-19.400" radius="3" width="0" layer="41"/>
+<circle x="-33.900" y="-19.400" radius="3" width="0" layer="42"/>
+<hole x="-33.900" y="19.400" drill="2.8"/>
+<circle x="-33.900" y="19.400" radius="3" width="0" layer="41"/>
+<circle x="-33.900" y="19.400" radius="3" width="0" layer="42"/>
+<hole x="33.900" y="-19.400" drill="2.8"/>
+<circle x="33.900" y="-19.400" radius="3" width="0" layer="41"/>
+<circle x="33.900" y="-19.400" radius="3" width="0" layer="42"/>
+<hole x="33.900" y="19.400" drill="2.8"/>
+<circle x="33.900" y="19.400" radius="3" width="0" layer="41"/>
+<circle x="33.900" y="19.400" radius="3" width="0" layer="42"/>
+<wire x1="-36.000" y1="-21.500" x2="36.000" y2="-21.500" width="0.2" layer="21"/>
+<wire x1="36.000" y1="-21.500" x2="36.000" y2="21.500" width="0.2" layer="21"/>
+<wire x1="36.000" y1="21.500" x2="-36.000" y2="21.500" width="0.2" layer="21"/>
+<wire x1="-36.000" y1="21.500" x2="-36.000" y2="-21.500" width="0.2" layer="21"/>
+<wire x1="-36.000" y1="-21.500" x2="36.000" y2="-21.500" width="0.1" layer="51"/>
+<wire x1="36.000" y1="-21.500" x2="36.000" y2="21.500" width="0.1" layer="51"/>
+<wire x1="36.000" y1="21.500" x2="-36.000" y2="21.500" width="0.1" layer="51"/>
+<wire x1="-36.000" y1="21.500" x2="-36.000" y2="-21.500" width="0.1" layer="51"/>
+<wire x1="-31.050" y1="-15.000" x2="31.050" y2="-15.000" width="0.1" layer="51"/>
+<wire x1="31.050" y1="-15.000" x2="31.050" y2="19.000" width="0.1" layer="51"/>
+<wire x1="31.050" y1="19.000" x2="-31.050" y2="19.000" width="0.1" layer="51"/>
+<wire x1="-31.050" y1="19.000" x2="-31.050" y2="-15.000" width="0.1" layer="51"/>
+<wire x1="-28.500" y1="-10.850" x2="28.500" y2="-10.850" width="0.1" layer="51"/>
+<wire x1="28.500" y1="-10.850" x2="28.500" y2="18.650" width="0.1" layer="51"/>
+<wire x1="28.500" y1="18.650" x2="-28.500" y2="18.650" width="0.1" layer="51"/>
+<wire x1="-28.500" y1="18.650" x2="-28.500" y2="-10.850" width="0.1" layer="51"/>
+<wire x1="-35.100" y1="11.160" x2="-35.100" y2="9.160" width="0.3" layer="21"/>
+<text x="-31.900" y="9.660" size="1" layer="21">1</text>
+<text x="-31.900" y="9.760" size="0.8" layer="51">GND</text>
+<text x="-31.900" y="7.220" size="0.8" layer="51">VCC</text>
+<text x="-31.900" y="4.680" size="0.8" layer="51">SCL</text>
+<text x="-31.900" y="2.140" size="0.8" layer="51">SDA</text>
+<text x="-31.900" y="-0.400" size="0.8" layer="51">RES</text>
+<text x="-31.900" y="-2.940" size="0.8" layer="51">DC</text>
+<text x="-31.900" y="-5.480" size="0.8" layer="51">CS1</text>
+<text x="-31.900" y="-8.020" size="0.8" layer="51">FSO</text>
+<text x="-31.900" y="-10.560" size="0.8" layer="51">CS2</text>
+<text x="-36.000" y="22.100" size="1.27" layer="25">&gt;NAME</text>
+<text x="-36.000" y="-23.400" size="1.27" layer="27">&gt;VALUE</text>
+</package>
+</packages>
+<symbols>
+<symbol name="OLED242_TZT_SPI9">
+<wire x1="-7.620" y1="12.700" x2="10.160" y2="12.700" width="0.254" layer="94"/>
+<wire x1="10.160" y1="12.700" x2="10.160" y2="-12.700" width="0.254" layer="94"/>
+<wire x1="10.160" y1="-12.700" x2="-7.620" y2="-12.700" width="0.254" layer="94"/>
+<wire x1="-7.620" y1="-12.700" x2="-7.620" y2="12.700" width="0.254" layer="94"/>
+<pin name="GND" x="-12.7" y="10.16" length="middle" direction="pwr"/>
+<pin name="VCC" x="-12.7" y="7.62" length="middle" direction="pwr"/>
+<pin name="SCL" x="-12.7" y="5.08" length="middle" direction="in"/>
+<pin name="SDA" x="-12.7" y="2.54" length="middle" direction="in"/>
+<pin name="RES" x="-12.7" y="0.00" length="middle" direction="in"/>
+<pin name="DC" x="-12.7" y="-2.54" length="middle" direction="in"/>
+<pin name="CS1" x="-12.7" y="-5.08" length="middle" direction="in"/>
+<pin name="FSO" x="-12.7" y="-7.62" length="middle" direction="out"/>
+<pin name="CS2" x="-12.7" y="-10.16" length="middle" direction="in"/>
+<text x="-7.62" y="13.97" size="1.778" layer="95">&gt;NAME</text>
+<text x="-7.62" y="-15.24" size="1.778" layer="96">&gt;VALUE</text>
+</symbol>
+</symbols>
+<devicesets>
+<deviceset name="OLED242_TZT_SPI9" prefix="DISP" uservalue="yes">
+<description>TZT 2.42" OLED 128x64 SPI module, 72 x 43 mm, 9-pin header.</description>
+<gates><gate name="G$1" symbol="OLED242_TZT_SPI9" x="0" y="0"/></gates>
+<devices><device name="" package="OLED242_TZT_SPI9"><connects>
+<connect gate="G$1" pin="GND" pad="1"/>
+<connect gate="G$1" pin="VCC" pad="2"/>
+<connect gate="G$1" pin="SCL" pad="3"/>
+<connect gate="G$1" pin="SDA" pad="4"/>
+<connect gate="G$1" pin="RES" pad="5"/>
+<connect gate="G$1" pin="DC" pad="6"/>
+<connect gate="G$1" pin="CS1" pad="7"/>
+<connect gate="G$1" pin="FSO" pad="8"/>
+<connect gate="G$1" pin="CS2" pad="9"/>
+</connects><technologies><technology name=""><attribute name="POPULARITY" value="1" constant="no"/></technology></technologies></device></devices>
+</deviceset>
+</devicesets>
+</library>
+</drawing>
+</eagle>
