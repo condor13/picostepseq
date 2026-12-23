@@ -152,13 +152,13 @@ VDD = 3.3 V (12 V panel supply is made on the module). SCLK = SPI clock, SDA = M
 <wire x1="10.160" y1="10.160" x2="10.160" y2="-10.160" width="0.254" layer="94"/>
 <wire x1="10.160" y1="-10.160" x2="-7.620" y2="-10.160" width="0.254" layer="94"/>
 <wire x1="-7.620" y1="-10.160" x2="-7.620" y2="10.160" width="0.254" layer="94"/>
-<pin name="VSS" x="-12.7" y="7.62" length="middle" direction="pwr"/>
-<pin name="VDD" x="-12.7" y="5.08" length="middle" direction="pwr"/>
-<pin name="SCLK" x="-12.7" y="2.54" length="middle" direction="in"/>
-<pin name="SDA" x="-12.7" y="0.00" length="middle" direction="in"/>
-<pin name="RES" x="-12.7" y="-2.54" length="middle" direction="in"/>
-<pin name="DC" x="-12.7" y="-5.08" length="middle" direction="in"/>
-<pin name="CS" x="-12.7" y="-7.62" length="middle" direction="in"/>
+<pin name="VSS" x="-15.24" y="7.62" length="middle" direction="pwr"/>
+<pin name="VDD" x="-15.24" y="5.08" length="middle" direction="pwr"/>
+<pin name="SCLK" x="-15.24" y="2.54" length="middle" direction="in"/>
+<pin name="SDA" x="-15.24" y="0.00" length="middle" direction="in"/>
+<pin name="RES" x="-15.24" y="-2.54" length="middle" direction="in"/>
+<pin name="DC" x="-15.24" y="-5.08" length="middle" direction="in"/>
+<pin name="CS" x="-15.24" y="-7.62" length="middle" direction="in"/>
 <text x="-7.62" y="11.43" size="1.778" layer="95">&gt;NAME</text>
 <text x="-7.62" y="-12.7" size="1.778" layer="96">&gt;VALUE</text>
 </symbol>
