@@ -164,7 +164,7 @@ VDD = 3.3 V (12 V panel supply is made on the module). SCLK = SPI clock, SDA = M
 </symbol>
 </symbols>
 <devicesets>
-<deviceset name="GME242_7P" prefix="DISP" uservalue="yes">
+<deviceset name="GME242_7P" prefix="DISP">
 <description>2.42" OLED 128x64 SSD1309 SPI module GME242-7PW, 71 x 43.5 mm, 7-pin header.</description>
 <gates><gate name="G$1" symbol="OLED_SPI7" x="0" y="0"/></gates>
 <devices><device name="" package="GME242_7P"><connects>
@@ -175,7 +175,7 @@ VDD = 3.3 V (12 V panel supply is made on the module). SCLK = SPI clock, SDA = M
 <connect gate="G$1" pin="RES" pad="5"/>
 <connect gate="G$1" pin="DC" pad="6"/>
 <connect gate="G$1" pin="CS" pad="7"/>
-</connects><technologies><technology name=""><attribute name="POPULARITY" value="1" constant="no"/></technology></technologies></device></devices>
+</connects><technologies><technology name=""/></technologies></device></devices>
 </deviceset>
 </devicesets>
 </library>
